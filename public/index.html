@@ -534,8 +534,8 @@ const AudioPlayer = ({ audioUrl, text, language, onEnded, compact }) => {
 // ============================================
 // TEXT TO SPEECH (server-side Gemini voices)
 // ============================================
-const TextToSpeech = ({ onSave, onToast }) => {
-  const [text, setText] = useState('');
+const TextToSpeech = ({ onSave, onToast, initialText = '' }) => {
+  const [text, setText] = useState(initialText.slice(0, 5000));
   const [language, setLanguage] = useState('en');
   const [voice, setVoice] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
@@ -644,12 +644,6 @@ const TextToSpeech = ({ onSave, onToast }) => {
     setIsConverting(false);
   };
 
-  const [showOCR, setShowOCR] = useState(false);
-
-  const handleOCRScan = (scannedText) => {
-    setText(prev => prev ? prev + ' ' + scannedText : scannedText);
-  };
-
   return (
     <div className="animate-fadeIn max-w-3xl mx-auto">
       <div className="mb-6">
@@ -681,7 +675,6 @@ const TextToSpeech = ({ onSave, onToast }) => {
           <button onClick={generateAndSave} disabled={isGenerating} className="flex items-center gap-2 px-6 py-3 bg-teal hover:bg-tealDark text-white rounded-xl font-medium text-sm transition-colors disabled:opacity-50">
             {isGenerating ? <><Icons.Loader s={18} /> Generating...</> : <><Icons.Sparkles s={18} /> Generate & Save</>}
           </button>
-          <button onClick={() => setShowOCR(true)} className="flex items-center gap-2 px-6 py-3 bg-lavender hover:bg-lavenderLight text-charcoal rounded-xl font-medium text-sm transition-colors"><Icons.Camera s={18} /> Scan Text</button>
         </div>
       </div>
       {generatedAudio && (
@@ -702,100 +695,202 @@ const TextToSpeech = ({ onSave, onToast }) => {
           </div>
         </div>
       )}
-      {showOCR && <CameraOCR onScan={handleOCRScan} onClose={() => setShowOCR(false)} onToast={onToast} selectedLanguage={language} />}
     </div>
   );
 };
 
 // ============================================
-// CAMERA OCR
+// SCAN TEXT (camera, pasted screenshots, uploaded images)
 // ============================================
-const CameraOCR = ({ onScan, onClose, onToast, selectedLanguage }) => {
-  const videoRef = React.useRef(null);
-  const canvasRef = React.useRef(null);
-  const streamRef = React.useRef(null);
-  const [isScanning, setIsScanning] = React.useState(false);
+const OCR_LANGS = {
+  en: 'eng', ur: 'urd', ar: 'ara', hi: 'hin', es: 'spa', fr: 'fra', de: 'deu',
+  zh: 'chi_sim', ja: 'jpn', ko: 'kor', pt: 'por', ru: 'rus', it: 'ita', tr: 'tur'
+};
 
-  // Map language codes to Tesseract language codes
-  const tesseractLangMap = {
-    'en': 'eng',
-    'ur': 'urd',
-    'ar': 'ara',
-    'hi': 'hin',
-    'es': 'spa',
-    'fr': 'fra',
-    'de': 'deu',
-    'zh': 'chi_sim',
-    'ja': 'jpn',
-    'ko': 'kor',
-    'pt': 'por',
-    'ru': 'rus',
-    'it': 'ita',
-    'tr': 'tur'
+// Grayscale + contrast stretch + upscale small images; this noticeably helps Tesseract on screenshots and photos.
+const prepareForOCR = (img) => {
+  const scale = Math.max(1, Math.min(3, 1600 / Math.max(img.width, img.height)));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(img.width * scale);
+  canvas.height = Math.round(img.height * scale);
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const px = data.data;
+  let min = 255, max = 0;
+  for (let i = 0; i < px.length; i += 4) {
+    const g = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+    px[i] = px[i + 1] = px[i + 2] = g;
+    if (g < min) min = g;
+    if (g > max) max = g;
+  }
+  const range = Math.max(1, max - min);
+  for (let i = 0; i < px.length; i += 4) {
+    const v = ((px[i] - min) / range) * 255;
+    px[i] = px[i + 1] = px[i + 2] = v;
+  }
+  ctx.putImageData(data, 0, 0);
+  return canvas;
+};
+
+const ScanText = ({ onToast, onSendToTTS }) => {
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+  const fileRef = useRef(null);
+  const [language, setLanguage] = useState('en');
+  const [cameraOn, setCameraOn] = useState(false);
+  const [image, setImage] = useState(null);
+  const [text, setText] = useState('');
+  const [progress, setProgress] = useState(0);
+  const [status, setStatus] = useState('idle'); // idle | scanning | done
+  const [dragOver, setDragOver] = useState(false);
+
+  const stopCamera = () => {
+    if (streamRef.current) streamRef.current.getTracks().forEach(t => t.stop());
+    streamRef.current = null;
+    setCameraOn(false);
+  };
+  useEffect(() => stopCamera, []);
+
+  const startCamera = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      streamRef.current = stream;
+      setCameraOn(true);
+      setImage(null);
+      setText('');
+      setStatus('idle');
+      // The <video> element only exists after cameraOn renders.
+      setTimeout(() => { if (videoRef.current) videoRef.current.srcObject = stream; }, 0);
+    } catch (err) {
+      onToast('Camera access denied or unavailable', 'error');
+    }
   };
 
-  React.useEffect(() => {
-    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
-      .then(s => {
-        streamRef.current = s;
-        if (videoRef.current) videoRef.current.srcObject = s;
-      })
-      .catch(err => {
-        onToast('Camera access denied or unavailable', 'error');
-        onClose();
+  const runOCR = async (dataUrl) => {
+    setImage(dataUrl);
+    setText('');
+    setProgress(0);
+    setStatus('scanning');
+    try {
+      const img = new Image();
+      await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = reject; img.src = dataUrl; });
+      const canvas = prepareForOCR(img);
+      const result = await window.Tesseract.recognize(canvas, OCR_LANGS[language] || 'eng', {
+        logger: m => { if (m.status === 'recognizing text') setProgress(Math.round(m.progress * 100)); }
       });
-    return () => {
-      if (streamRef.current) streamRef.current.getTracks().forEach(t => t.stop());
-    };
-  }, []);
+      const found = result.data.text.trim();
+      setText(found);
+      setStatus('done');
+      if (!found) onToast('No text found in this image', 'warning');
+    } catch (err) {
+      console.error('OCR Error:', err);
+      onToast('Could not read this image', 'error');
+      setStatus('idle');
+    }
+  };
 
-  const handleScan = async () => {
-    if (!videoRef.current || !canvasRef.current) return;
-    setIsScanning(true);
+  const capture = () => {
     const video = videoRef.current;
-    const canvas = canvasRef.current;
+    if (!video || !video.videoWidth) { onToast('Camera is still starting, try again', 'warning'); return; }
+    const canvas = document.createElement('canvas');
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    try {
-      const langCode = tesseractLangMap[selectedLanguage] || 'eng';
-      const result = await window.Tesseract.recognize(canvas.toDataURL('image/png'), langCode);
-      if (result.data.text.trim()) {
-        onScan(result.data.text);
-        onClose();
-      } else {
-        onToast('No text found. Try again.', 'warning');
-      }
-    } catch (err) {
-      onToast('Error scanning text', 'error');
-      console.error('OCR Error:', err);
-    }
-    setIsScanning(false);
+    canvas.getContext('2d').drawImage(video, 0, 0);
+    const dataUrl = canvas.toDataURL('image/png');
+    stopCamera();
+    runOCR(dataUrl);
   };
 
+  const loadFile = (file) => {
+    if (!file || !file.type.startsWith('image/')) { onToast('Please choose an image file', 'error'); return; }
+    stopCamera();
+    const reader = new FileReader();
+    reader.onload = () => runOCR(reader.result);
+    reader.readAsDataURL(file);
+  };
+
+  // Ctrl+V of a screenshot anywhere on this page
+  useEffect(() => {
+    const onPaste = (e) => {
+      const item = Array.from(e.clipboardData?.items || []).find(i => i.type.startsWith('image/'));
+      if (item) { e.preventDefault(); loadFile(item.getAsFile()); }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [language]);
+
+  const copyText = async () => {
+    try { await navigator.clipboard.writeText(text); onToast('Copied!', 'success'); }
+    catch (e) { onToast('Could not copy', 'error'); }
+  };
+
+  const reset = () => { stopCamera(); setImage(null); setText(''); setStatus('idle'); setProgress(0); };
+
   return (
-    <div className="fixed inset-0 bg-black/60 z-[200] flex items-center justify-center p-4">
-      <div className="bg-warmWhite rounded-2xl p-6 max-w-lg w-full shadow-2xl">
-        <div className="flex justify-between items-center mb-4">
-          <h3 className="text-xl font-display font-bold text-charcoal">Scan Text from Camera</h3>
-          <button onClick={onClose} className="p-2 hover:bg-sand rounded-lg"><Icons.X s={20} /></button>
-        </div>
-        <p className="text-xs text-charcoalLight mb-3">Point your camera at text and tap Capture.</p>
-        <div className="relative rounded-xl overflow-hidden bg-black aspect-video mb-4">
-          <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
-          <canvas ref={canvasRef} className="hidden" />
-          {isScanning && (
-            <div className="absolute inset-0 bg-teal/20 flex flex-col items-center justify-center gap-2">
-              <Icons.Loader s={32} c="text-white" />
-              <p className="text-white font-medium text-sm">Scanning for text...</p>
-            </div>
-          )}
-        </div>
-        <button onClick={handleScan} disabled={isScanning} className="w-full py-3 bg-teal hover:bg-tealDark disabled:opacity-50 text-white rounded-xl font-medium transition-colors flex items-center justify-center gap-2">
-          <Icons.Camera s={18} /> {isScanning ? 'Scanning...' : 'Capture & Scan'}
-        </button>
+    <div className="animate-fadeIn max-w-3xl mx-auto">
+      <div className="mb-6">
+        <h2 className="text-2xl font-display font-bold text-charcoal mb-1">Scan Text</h2>
+        <p className="text-charcoalLight text-sm">Take a photo, paste a screenshot or upload an image, and get the text back</p>
       </div>
+
+      <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-6 mb-6">
+        <div className="mb-4 max-w-xs">
+          <SearchableDropdown options={LANGUAGES} value={language} onChange={setLanguage} placeholder="Text language" label="Text language" icon={Icons.Globe} />
+        </div>
+
+        {cameraOn ? (
+          <div>
+            <div className="rounded-xl overflow-hidden bg-black aspect-video mb-4">
+              <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
+            </div>
+            <div className="flex gap-3">
+              <button onClick={capture} className="flex items-center gap-2 px-6 py-3 bg-teal hover:bg-tealDark text-white rounded-xl font-medium text-sm transition-colors"><Icons.Camera s={18} /> Take Photo</button>
+              <button onClick={stopCamera} className="px-6 py-3 border-2 border-sandDark text-charcoal hover:bg-sand rounded-xl font-medium text-sm transition-colors">Cancel</button>
+            </div>
+          </div>
+        ) : image ? (
+          <div>
+            <div className="relative rounded-xl overflow-hidden bg-sand/40 border-2 border-sandDark mb-4 flex items-center justify-center max-h-80">
+              <img src={image} alt="Image being scanned" className="max-h-80 object-contain" />
+              {status === 'scanning' && (
+                <div className="absolute inset-0 bg-black/40 flex flex-col items-center justify-center gap-3">
+                  <Icons.Loader s={32} c="text-white" />
+                  <p className="text-white font-medium text-sm">Reading text... {progress}%</p>
+                  <div className="w-48 h-1.5 bg-white/30 rounded-full overflow-hidden"><div className="h-full bg-white transition-all" style={{ width: `${progress}%` }} /></div>
+                </div>
+              )}
+            </div>
+            <button onClick={reset} disabled={status === 'scanning'} className="px-5 py-2.5 border-2 border-sandDark text-charcoal hover:bg-sand rounded-xl font-medium text-sm transition-colors disabled:opacity-50">Scan another image</button>
+          </div>
+        ) : (
+          <div
+            onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={(e) => { e.preventDefault(); setDragOver(false); loadFile(e.dataTransfer.files[0]); }}
+            className={`border-2 border-dashed rounded-xl p-8 text-center transition-colors ${dragOver ? 'border-teal bg-teal/5' : 'border-sandDark'}`}
+          >
+            <p className="text-charcoal font-medium mb-1">Paste a screenshot (Ctrl+V), drop an image here, or choose a source</p>
+            <p className="text-charcoalLight text-xs mb-5">The text is extracted as soon as the image is added</p>
+            <div className="flex flex-wrap gap-3 justify-center">
+              <button onClick={startCamera} className="flex items-center gap-2 px-6 py-3 bg-teal hover:bg-tealDark text-white rounded-xl font-medium text-sm transition-colors"><Icons.Camera s={18} /> Open Camera</button>
+              <button onClick={() => fileRef.current && fileRef.current.click()} className="flex items-center gap-2 px-6 py-3 border-2 border-teal text-teal hover:bg-teal hover:text-white rounded-xl font-medium text-sm transition-colors"><Icons.Download s={18} c="rotate-180" /> Upload Image</button>
+            </div>
+            <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => { loadFile(e.target.files[0]); e.target.value = ''; }} />
+          </div>
+        )}
+      </div>
+
+      {status === 'done' && (
+        <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-6 animate-fadeIn">
+          <h3 className="text-sm font-semibold text-charcoal mb-3">Extracted text</h3>
+          <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder="No text found" className="w-full h-48 p-4 border-2 border-sandDark rounded-xl text-sm resize-y outline-none focus:border-teal transition-colors bg-sand/30" />
+          <div className="flex flex-wrap gap-3 mt-4">
+            <button onClick={copyText} disabled={!text.trim()} className="px-5 py-2.5 border-2 border-teal text-teal hover:bg-teal hover:text-white rounded-xl text-sm font-medium transition-colors disabled:opacity-50">Copy</button>
+            <button onClick={() => onSendToTTS(text)} disabled={!text.trim()} className="flex items-center gap-2 px-5 py-2.5 bg-teal hover:bg-tealDark text-white rounded-xl text-sm font-medium transition-colors disabled:opacity-50"><Icons.Volume2 s={16} /> Read it aloud</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
@@ -1286,6 +1381,7 @@ const Settings = ({ onToast, theme, setTheme }) => {
 // ============================================
 const App = () => {
   const [activeTab, setActiveTab] = useState('tts');
+  const [ttsDraft, setTtsDraft] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [recordings, setRecordings] = useState([]);
@@ -1323,6 +1419,7 @@ const App = () => {
 
   const navItems = [
     { id: 'tts', label: 'Text to Speech', icon: Icons.Type },
+    { id: 'scan', label: 'Scan Text', icon: Icons.Camera },
      { id: 'assistant', label: 'Voice Assistant', icon: Icons.Mic },
     { id: 'recordings', label: 'My Recordings', icon: Icons.History },
     { id: 'settings', label: 'Settings', icon: Icons.Settings },
@@ -1331,7 +1428,8 @@ const App = () => {
   const renderContent = () => {
     switch (activeTab) {
       case 'assistant': return <VoiceAssistant onToast={showToast} />;
-      case 'tts': return <TextToSpeech onSave={addRecording} onToast={showToast} />;
+      case 'scan': return <ScanText onToast={showToast} onSendToTTS={(t) => { setTtsDraft(t); setActiveTab('tts'); }} />;
+      case 'tts': return <TextToSpeech key={ttsDraft} initialText={ttsDraft} onSave={addRecording} onToast={showToast} />;
       
       case 'recordings': return <MyRecordings recordings={recordings} onDelete={deleteRecording} onRename={renameRecording} onToast={showToast} />;
       case 'settings': return <Settings onToast={showToast} theme={theme} setTheme={setTheme} />;
