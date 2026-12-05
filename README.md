@@ -12,6 +12,7 @@
 | **Download** | Save the voice as MP3, WAV, OGG, M4A or MP4 (with an animated waveform) |
 | **Scan Text** | Take a photo with the camera, paste a screenshot or upload an image and get the text back (OCR) |
 | **Speech to Text** | Transcribe audio or video (Urdu, English, mixed), speaker labels, summary and chapters, translation, export as TXT, PDF or SRT subtitles |
+| **Identify** | Record or upload a sound to find out whether it is a man, woman, boy, girl, baby or elderly person, which animal is calling, or what else is making noise; take or upload a picture to find out whether it shows a human, an animal or something non-living |
 | **Voice Assistant** | Chat by voice or typing, replies appear as text and are spoken; Conversation mode lets you interrupt by talking |
 | **Recording Studio** | Record with pause/resume, live waveform and level meter; multi-track editor with trim, cut, copy, paste, split, merge, fades, volume, speed, pitch and background music; auto-saved in your browser |
 | **My Recordings** | Save, rename, play, download and delete generated audio |

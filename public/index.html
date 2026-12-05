@@ -1164,6 +1164,273 @@ const SpeechToText = ({ onToast, onSendToTTS }) => {
 };
 
 // ============================================
+// IDENTIFY (what is this sound? what is in this picture?)
+// ============================================
+const KIND_STYLES = {
+  human: { icon: '🧑', label: 'Human', color: 'bg-blue-100 text-blue-800' },
+  animal: { icon: '🐾', label: 'Animal', color: 'bg-amber-100 text-amber-800' },
+  'non-living': { icon: '📦', label: 'Non-living', color: 'bg-slate-200 text-slate-800' },
+  plant: { icon: '🌿', label: 'Plant', color: 'bg-green-100 text-green-800' },
+  mixed: { icon: '🧩', label: 'Mixed', color: 'bg-purple-100 text-purple-800' },
+  machine: { icon: '⚙️', label: 'Machine', color: 'bg-slate-200 text-slate-800' },
+  nature: { icon: '🌊', label: 'Nature', color: 'bg-teal/15 text-teal' },
+  music: { icon: '🎵', label: 'Music', color: 'bg-pink-100 text-pink-800' },
+  other: { icon: '🔊', label: 'Other', color: 'bg-slate-200 text-slate-800' },
+};
+const kindStyle = (k, fallback) => KIND_STYLES[String(k || '').toLowerCase()] || fallback || KIND_STYLES.other;
+
+const ConfidenceBar = ({ value }) => {
+  const pct = Math.round(Math.max(0, Math.min(1, value || 0)) * 100);
+  return (
+    <div className="flex items-center gap-2 text-[11px] text-charcoalLight" title="How sure the AI is. Voice age and gender are only estimates.">
+      <div className="w-20 h-1.5 bg-sandDark rounded-full overflow-hidden"><div className="h-full bg-teal rounded-full" style={{ width: `${pct}%` }} /></div>{pct}%
+    </div>
+  );
+};
+
+const IdentifyPage = ({ onToast }) => {
+  const [tab, setTab] = useState('sound');
+  return (
+    <div className="animate-fadeIn max-w-3xl mx-auto">
+      <div className="mb-6">
+        <h2 className="text-2xl font-display font-bold text-charcoal mb-1">Identify</h2>
+        <p className="text-charcoalLight text-sm">Find out who or what is making a sound, or what is in a picture.</p>
+      </div>
+      <div className="inline-flex border-2 border-sandDark rounded-xl overflow-hidden mb-5">
+        {[['sound', '🎧 Sound'], ['picture', '🖼️ Picture']].map(([id, label]) => (
+          <button key={id} onClick={() => setTab(id)} className={`px-5 py-2.5 text-sm font-medium transition-colors ${tab === id ? 'bg-teal text-white' : 'text-charcoal hover:bg-sand'}`}>{label}</button>
+        ))}
+      </div>
+      {tab === 'sound' ? <SoundIdentify onToast={onToast} /> : <PictureIdentify onToast={onToast} />}
+    </div>
+  );
+};
+
+const SoundIdentify = ({ onToast }) => {
+  const [recording, setRecording] = useState(false);
+  const [seconds, setSeconds] = useState(0);
+  const [level, setLevel] = useState(0);
+  const [file, setFile] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+  const fileRef = useRef(null);
+  const rec = useRef({});
+  const MAX_SECONDS = 30;
+
+  useEffect(() => () => { const r = rec.current; clearInterval(r.timer); cancelAnimationFrame(r.raf); r.stream?.getTracks().forEach(t => t.stop()); }, []);
+
+  const analyse = async (blob) => {
+    setBusy(true); setResult(null);
+    try {
+      const res = await fetch(`${API_BASE}/api/identify/audio`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: blob });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Could not analyse this sound');
+      setResult(data);
+    } catch (e) { onToast(e.message, 'error'); }
+    setBusy(false);
+  };
+
+  const stopRec = () => { if (rec.current.mr && rec.current.mr.state !== 'inactive') rec.current.mr.stop(); };
+  const startRec = async () => {
+    try {
+      setResult(null); setFile(null);
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const ctx = audioCtx(); await ctx.resume();
+      const analyser = ctx.createAnalyser(); analyser.fftSize = 512;
+      ctx.createMediaStreamSource(stream).connect(analyser);
+      const buf = new Uint8Array(analyser.fftSize);
+      const meter = () => {
+        analyser.getByteTimeDomainData(buf);
+        let sum = 0; for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; sum += v * v; }
+        setLevel(Math.min(1, Math.sqrt(sum / buf.length) * 3)); rec.current.raf = requestAnimationFrame(meter);
+      };
+      const mr = new MediaRecorder(stream); const chunks = [];
+      mr.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+      mr.onstop = () => {
+        clearInterval(rec.current.timer); cancelAnimationFrame(rec.current.raf); stream.getTracks().forEach(t => t.stop());
+        setRecording(false); setLevel(0);
+        if (chunks.length) analyse(new Blob(chunks, { type: mr.mimeType }));
+      };
+      setSeconds(0);
+      rec.current = { mr, stream, raf: requestAnimationFrame(meter), timer: setInterval(() => setSeconds(t => { if (t + 1 >= MAX_SECONDS) stopRec(); return t + 1; }), 1000) };
+      mr.start(); setRecording(true);
+    } catch (e) { onToast('Microphone permission was denied', 'error'); }
+  };
+
+  const pickFile = (f) => {
+    if (!f) return;
+    if (f.size > 40 * 1024 * 1024) { onToast('That file is over 40 MB', 'error'); return; }
+    setFile(f); analyse(f);
+  };
+
+  return (
+    <div>
+      <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-6 mb-5">
+        <p className="text-sm text-charcoalLight mb-4">Record up to {MAX_SECONDS} seconds, or upload a clip. It can tell a man from a woman, a child from an elderly person, and which animal is calling.</p>
+        <div className="flex flex-wrap items-center gap-3">
+          <button onClick={recording ? stopRec : startRec} disabled={busy} className={`flex items-center gap-2 px-6 py-3 rounded-xl text-sm font-medium text-white transition-colors disabled:opacity-50 ${recording ? 'bg-charcoal' : 'bg-red-500 hover:bg-red-600'}`}>
+            {recording ? <><Icons.Square s={14} /> Stop &amp; identify ({seconds}s)</> : <><Icons.Mic s={18} /> Listen with microphone</>}
+          </button>
+          <button onClick={() => fileRef.current && fileRef.current.click()} disabled={busy || recording} className="px-6 py-3 border-2 border-teal text-teal hover:bg-teal hover:text-white rounded-xl text-sm font-medium transition-colors disabled:opacity-50">Upload audio</button>
+          <input ref={fileRef} type="file" accept="audio/*,video/*" className="hidden" onChange={(e) => { pickFile(e.target.files[0]); e.target.value = ''; }} />
+          {recording && <div className="flex-1 min-w-[120px] h-2 bg-sandDark rounded-full overflow-hidden"><div className="h-full bg-red-500 transition-[width] duration-75" style={{ width: `${Math.round(level * 100)}%` }} /></div>}
+        </div>
+        {file && !recording && <p className="text-xs text-charcoalLight mt-3" dir="auto">📎 {file.name}</p>}
+        {busy && <p className="text-sm text-teal mt-4 flex items-center gap-2"><Icons.Loader s={16} /> Listening carefully...</p>}
+      </div>
+
+      {result && (
+        <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-6 animate-fadeIn">
+          <p className="text-sm text-charcoal mb-4" dir="auto">{result.summary}</p>
+          {result.sounds.length === 0 && <p className="text-sm text-charcoalLight">No clear sound was found. Try again closer to the source.</p>}
+          <div className="space-y-3">
+            {result.sounds.map((s, i) => {
+              const k = kindStyle(s.category);
+              const isPerson = String(s.category).toLowerCase() === 'human';
+              return (
+                <div key={i} className="flex items-start gap-3 p-3 rounded-xl bg-sand/40 border border-sandDark">
+                  <div className="text-3xl leading-none mt-0.5">{k.icon}</div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2 mb-1">
+                      <span className="font-semibold text-charcoal" dir="auto">{s.label}</span>
+                      <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${k.color}`}>{k.label}</span>
+                      {isPerson && s.gender && s.gender !== 'n/a' && s.gender !== 'unknown' && <span className="px-2 py-0.5 rounded-full text-[11px] bg-white border border-sandDark capitalize">{s.gender}</span>}
+                      {isPerson && s.ageGroup && s.ageGroup !== 'n/a' && <span className="px-2 py-0.5 rounded-full text-[11px] bg-white border border-sandDark capitalize">{s.ageGroup}</span>}
+                    </div>
+                    <p className="text-xs text-charcoalLight mb-1.5" dir="auto">{s.details}</p>
+                    <ConfidenceBar value={s.confidence} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <p className="text-[11px] text-charcoalLight mt-4">Age and gender from a voice are estimates and can be wrong, especially for children, whispers and recordings with noise.</p>
+        </div>
+      )}
+    </div>
+  );
+};
+
+const PictureIdentify = ({ onToast }) => {
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+  const fileRef = useRef(null);
+  const [cameraOn, setCameraOn] = useState(false);
+  const [image, setImage] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+
+  const stopCamera = () => { streamRef.current?.getTracks().forEach(t => t.stop()); streamRef.current = null; setCameraOn(false); };
+  useEffect(() => stopCamera, []);
+
+  const startCamera = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      streamRef.current = stream; setCameraOn(true); setImage(null); setResult(null);
+      setTimeout(() => { if (videoRef.current) videoRef.current.srcObject = stream; }, 0);
+    } catch (e) { onToast('Camera access denied or unavailable', 'error'); }
+  };
+
+  // Shrink to at most 1280px as JPEG so uploads stay small and fast.
+  const analyse = async (source, w, h) => {
+    const scale = Math.min(1, 1280 / Math.max(w, h));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(w * scale); canvas.height = Math.round(h * scale);
+    canvas.getContext('2d').drawImage(source, 0, 0, canvas.width, canvas.height);
+    setImage(canvas.toDataURL('image/jpeg', 0.85)); setResult(null); setBusy(true);
+    try {
+      const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.85));
+      const res = await fetch(`${API_BASE}/api/identify/image`, { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: blob });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Could not analyse this picture');
+      setResult(data);
+    } catch (e) { onToast(e.message, 'error'); }
+    setBusy(false);
+  };
+
+  const snap = () => {
+    const v = videoRef.current;
+    if (!v || !v.videoWidth) { onToast('Camera is still starting, try again', 'warning'); return; }
+    const w = v.videoWidth, h = v.videoHeight;
+    const frame = document.createElement('canvas'); frame.width = w; frame.height = h; frame.getContext('2d').drawImage(v, 0, 0);
+    stopCamera(); analyse(frame, w, h);
+  };
+
+  const loadFile = (file) => {
+    if (!file || !file.type.startsWith('image/')) { onToast('Please choose an image file', 'error'); return; }
+    stopCamera();
+    const url = URL.createObjectURL(file); const img = new Image();
+    img.onload = () => { analyse(img, img.naturalWidth, img.naturalHeight); URL.revokeObjectURL(url); };
+    img.onerror = () => onToast('Could not open that image', 'error');
+    img.src = url;
+  };
+
+  useEffect(() => {
+    const onPaste = (e) => {
+      const item = Array.from(e.clipboardData?.items || []).find(i => i.type.startsWith('image/'));
+      if (item) { e.preventDefault(); loadFile(item.getAsFile()); }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, []);
+
+  const k = result ? kindStyle(result.kind) : null;
+  return (
+    <div>
+      <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-6 mb-5">
+        {cameraOn ? (
+          <div>
+            <div className="rounded-xl overflow-hidden bg-black aspect-video mb-4"><video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" /></div>
+            <div className="flex gap-3">
+              <button onClick={snap} className="flex items-center gap-2 px-6 py-3 bg-teal hover:bg-tealDark text-white rounded-xl font-medium text-sm"><Icons.Camera s={18} /> Take photo &amp; identify</button>
+              <button onClick={stopCamera} className="px-6 py-3 border-2 border-sandDark text-charcoal hover:bg-sand rounded-xl font-medium text-sm">Cancel</button>
+            </div>
+          </div>
+        ) : (
+          <>
+            {image && (
+              <div className="relative rounded-xl overflow-hidden bg-sand/40 border-2 border-sandDark mb-4 flex items-center justify-center max-h-80">
+                <img src={image} alt="Picture being identified" className="max-h-80 object-contain" />
+                {busy && <div className="absolute inset-0 bg-black/40 flex flex-col items-center justify-center gap-2"><Icons.Loader s={32} c="text-white" /><p className="text-white text-sm font-medium">Looking closely...</p></div>}
+              </div>
+            )}
+            <p className="text-sm text-charcoalLight mb-4">{image ? 'Try another picture:' : 'Take a photo, upload a picture or paste one with Ctrl+V.'}</p>
+            <div className="flex flex-wrap gap-3">
+              <button onClick={startCamera} disabled={busy} className="flex items-center gap-2 px-6 py-3 bg-teal hover:bg-tealDark text-white rounded-xl font-medium text-sm disabled:opacity-50"><Icons.Camera s={18} /> Open camera</button>
+              <button onClick={() => fileRef.current && fileRef.current.click()} disabled={busy} className="px-6 py-3 border-2 border-teal text-teal hover:bg-teal hover:text-white rounded-xl font-medium text-sm transition-colors disabled:opacity-50">Upload picture</button>
+              <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => { loadFile(e.target.files[0]); e.target.value = ''; }} />
+            </div>
+          </>
+        )}
+      </div>
+
+      {result && (
+        <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-6 animate-fadeIn">
+          <div className="flex items-center gap-3 mb-3">
+            <div className="text-4xl leading-none">{k.icon}</div>
+            <div><div className="text-xs text-charcoalLight">This picture shows</div><span className={`px-3 py-1 rounded-full text-sm font-semibold ${k.color}`}>{k.label}</span></div>
+          </div>
+          <p className="text-sm text-charcoal mb-4" dir="auto">{result.summary}</p>
+          <div className="space-y-2">
+            {result.items.map((it, i) => (
+              <div key={i} className="flex items-start gap-3 p-3 rounded-xl bg-sand/40 border border-sandDark">
+                <div className="text-2xl leading-none mt-0.5">{kindStyle(it.kind, k).icon}</div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 mb-0.5"><span className="font-semibold text-charcoal text-sm" dir="auto">{it.name}</span><span className="text-[11px] text-charcoalLight capitalize">{it.kind}</span></div>
+                  <p className="text-xs text-charcoalLight mb-1.5" dir="auto">{it.details}</p>
+                  <ConfidenceBar value={it.confidence} />
+                </div>
+              </div>
+            ))}
+          </div>
+          <p className="text-[11px] text-charcoalLight mt-4">People are described in general terms only; the app does not identify who someone is.</p>
+        </div>
+      )}
+    </div>
+  );
+};
+
+// ============================================
 // VOICE ASSISTANT (chat style: speak or type, replies appear as text and are spoken)
 // ============================================
 const SPEECH_LOCALES = {
@@ -2191,6 +2458,7 @@ const App = () => {
     { id: 'tts', label: 'Text to Speech', icon: Icons.Type },
     { id: 'scan', label: 'Scan Text', icon: Icons.Camera },
      { id: 'stt', label: 'Speech to Text', icon: Icons.Type },
+    { id: 'identify', label: 'Identify', icon: Icons.Sparkles },
     { id: 'assistant', label: 'Voice Assistant', icon: Icons.Mic },
     { id: 'studio', label: 'Recording Studio', icon: Icons.Waveform },
     { id: 'recordings', label: 'My Recordings', icon: Icons.History },
@@ -2202,6 +2470,7 @@ const App = () => {
       case 'assistant': return <VoiceAssistant onToast={showToast} />;
       case 'studio': return <RecordingStudio onToast={showToast} onSave={addRecording} />;
       case 'stt': return <SpeechToText onToast={showToast} onSendToTTS={(t) => { setTtsDraft(t); setActiveTab('tts'); }} />;
+      case 'identify': return <IdentifyPage onToast={showToast} />;
       case 'scan': return <ScanText onToast={showToast} onSendToTTS={(t) => { setTtsDraft(t); setActiveTab('tts'); }} />;
       case 'tts': return <TextToSpeech key={ttsDraft} initialText={ttsDraft} onSave={addRecording} onToast={showToast} />;
       
