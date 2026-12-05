@@ -936,6 +936,209 @@ const ScanText = ({ onToast, onSendToTTS }) => {
 };
 
 // ============================================
+// SPEECH TO TEXT (transcribe audio/video, speakers, summary, translation, export)
+// ============================================
+const STT_LANGS = [
+  { code: 'auto', name: 'Detect automatically', flag: '✨' },
+  { code: 'mixed', name: 'Urdu + English mixed', flag: '🇵🇰' },
+  ...LANGUAGES
+];
+
+const clockLabel = (sec) => { sec = Math.max(0, Math.floor(sec || 0)); const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60; return (h ? h + ':' : '') + String(m).padStart(h ? 2 : 1, '0') + ':' + String(s).padStart(2, '0'); };
+const srtTime = (sec) => { const ms = Math.round(Math.max(0, sec) * 1000); const p = (n, w = 2) => String(n).padStart(w, '0'); return `${p(Math.floor(ms / 3600000))}:${p(Math.floor(ms / 60000) % 60)}:${p(Math.floor(ms / 1000) % 60)},${p(ms % 1000, 3)}`; };
+
+const downloadBlob = (blob, name) => {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
+const SpeechToText = ({ onToast, onSendToTTS }) => {
+  const [file, setFile] = useState(null);
+  const [language, setLanguage] = useState('auto');
+  const [speakersOn, setSpeakersOn] = useState(true);
+  const [segments, setSegments] = useState(null);
+  const [names, setNames] = useState({});
+  const [busy, setBusy] = useState('');           // '' | 'transcribe' | 'summary' | 'translate'
+  const [summary, setSummary] = useState(null);
+  const [target, setTarget] = useState('en');
+  const [translation, setTranslation] = useState('');
+  const [recording, setRecording] = useState(false);
+  const [recTime, setRecTime] = useState(0);
+  const fileRef = useRef(null);
+  const recRef = useRef({});
+
+  useEffect(() => () => { recRef.current.stream?.getTracks().forEach(t => t.stop()); clearInterval(recRef.current.timer); }, []);
+
+  const speakerName = (id) => names[id] || id;
+  const plainText = (withTimes) => (segments || []).map(s => `${speakerOn() ? speakerName(s.speaker) + (withTimes ? ` [${clockLabel(s.start)}]` : '') + ': ' : ''}${s.text}`).join('\n');
+  const speakerOn = () => speakersOn && new Set((segments || []).map(s => s.speaker)).size > 1;
+  const onlyText = () => (segments || []).map(s => s.text).join(' ');
+
+  const reset = () => { setSegments(null); setSummary(null); setTranslation(''); setNames({}); };
+
+  const pick = (f) => {
+    if (!f) return;
+    if (!/^(audio|video)\//.test(f.type) && !/\.(mp3|wav|m4a|ogg|opus|webm|mp4|mov|mkv|aac|flac)$/i.test(f.name)) { onToast('Please choose an audio or video file', 'error'); return; }
+    if (f.size > 80 * 1024 * 1024) { onToast('That file is over 80 MB. Try a shorter clip.', 'error'); return; }
+    setFile(f); reset();
+  };
+
+  const toggleRecord = async () => {
+    if (recording) { recRef.current.mr.stop(); return; }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mr = new MediaRecorder(stream); const chunks = [];
+      mr.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+      mr.onstop = () => {
+        clearInterval(recRef.current.timer); stream.getTracks().forEach(t => t.stop());
+        setRecording(false);
+        const blob = new Blob(chunks, { type: mr.mimeType });
+        pick(new File([blob], 'recording.webm', { type: mr.mimeType || 'audio/webm' }));
+      };
+      recRef.current = { mr, stream, timer: setInterval(() => setRecTime(t => t + 1), 1000) };
+      setRecTime(0); mr.start(); setRecording(true); reset(); setFile(null);
+    } catch (e) { onToast('Microphone permission was denied', 'error'); }
+  };
+
+  const callJSON = async (path, body) => {
+    const res = await fetch(`${API_BASE}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Request failed');
+    return data;
+  };
+
+  const transcribe = async () => {
+    if (!file) return;
+    setBusy('transcribe'); reset();
+    try {
+      const res = await fetch(`${API_BASE}/api/stt/transcribe?lang=${language}&speakers=${speakersOn ? 1 : 0}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Transcription failed');
+      setSegments(data.segments);
+      if (!data.segments.length) onToast('No speech was found in this file', 'warning');
+    } catch (e) { onToast(e.message, 'error'); }
+    setBusy('');
+  };
+
+  const doSummary = async () => {
+    setBusy('summary');
+    try {
+      const text = segments.map(s => `[${Math.round(s.start)}] ${speakerName(s.speaker)}: ${s.text}`).join('\n');
+      setSummary(await callJSON('/api/text/summarize', { text, language: language.length === 2 ? language : undefined }));
+    } catch (e) { onToast(e.message, 'error'); }
+    setBusy('');
+  };
+
+  const doTranslate = async () => {
+    setBusy('translate');
+    try { setTranslation((await callJSON('/api/text/translate', { text: plainText(false), target })).translation); }
+    catch (e) { onToast(e.message, 'error'); }
+    setBusy('');
+  };
+
+  const copy = async (text) => { try { await navigator.clipboard.writeText(text); onToast('Copied!', 'success'); } catch (e) { onToast('Could not copy', 'error'); } };
+
+  const exportTXT = () => downloadBlob(new Blob([plainText(true)], { type: 'text/plain;charset=utf-8' }), 'transcript.txt');
+  const exportSRT = () => downloadBlob(new Blob([segments.map((s, i) => `${i + 1}\n${srtTime(s.start)} --> ${srtTime(Math.max(s.end, s.start + 0.5))}\n${s.text}\n`).join('\n')], { type: 'text/plain;charset=utf-8' }), 'subtitles.srt');
+  // PDF through the browser's own print dialog, so Urdu and other scripts render correctly.
+  const exportPDF = () => {
+    const w = window.open('', '_blank');
+    if (!w) { onToast('Allow pop-ups to export the PDF', 'warning'); return; }
+    const esc = (t) => t.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+    const rows = segments.map(s => `<p dir="auto"><b>${speakerOn() ? esc(speakerName(s.speaker)) + ' · ' : ''}${clockLabel(s.start)}</b><br>${esc(s.text)}</p>`).join('');
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Transcript</title><style>body{font-family:system-ui,'Noto Nastaliq Urdu','Noto Sans Arabic',sans-serif;max-width:720px;margin:32px auto;line-height:1.7;color:#111}p{margin:0 0 14px}b{color:#0d7377;font-size:12px}</style></head><body><h2>Transcript</h2>${rows}</body></html>`);
+    w.document.close(); w.focus(); setTimeout(() => w.print(), 300);
+    onToast('In the print window, choose "Save as PDF"', 'info');
+  };
+
+  const speakers = [...new Set((segments || []).map(s => s.speaker))];
+  const Btn = ({ onClick, children, disabled, primary }) => (
+    <button onClick={onClick} disabled={disabled} className={`px-4 py-2 rounded-xl text-sm font-medium transition-colors disabled:opacity-50 ${primary ? 'bg-teal hover:bg-tealDark text-white' : 'border-2 border-sandDark text-charcoal hover:bg-sand'}`}>{children}</button>
+  );
+
+  return (
+    <div className="animate-fadeIn max-w-3xl mx-auto">
+      <div className="mb-6">
+        <h2 className="text-2xl font-display font-bold text-charcoal mb-1">Speech to Text</h2>
+        <p className="text-charcoalLight text-sm">Turn any recording or video into text, with speaker labels. Urdu, English and mixed speech work.</p>
+      </div>
+
+      <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-6 mb-6">
+        <div className="flex flex-wrap gap-3 mb-4">
+          <Btn onClick={() => fileRef.current && fileRef.current.click()} disabled={recording}>{file ? 'Choose another file' : 'Upload audio or video'}</Btn>
+          <button onClick={toggleRecord} className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-colors ${recording ? 'bg-red-500 text-white' : 'border-2 border-sandDark text-charcoal hover:bg-sand'}`}>
+            {recording ? <><Icons.Square s={14} /> Stop ({clockLabel(recTime)})</> : <><Icons.Mic s={16} /> Record now</>}
+          </button>
+          <input ref={fileRef} type="file" accept="audio/*,video/*" className="hidden" onChange={(e) => { pick(e.target.files[0]); e.target.value = ''; }} />
+        </div>
+        {file && <p className="text-sm text-charcoal mb-4" dir="auto">📎 {file.name} <span className="text-charcoalLight">({(file.size / 1048576).toFixed(1)} MB)</span></p>}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4 items-end">
+          <SearchableDropdown options={STT_LANGS} value={language} onChange={setLanguage} placeholder="Language spoken" label="Language spoken" icon={Icons.Globe} />
+          <label className="flex items-center gap-2 text-sm text-charcoal cursor-pointer select-none pb-3"><input type="checkbox" checked={speakersOn} onChange={(e) => setSpeakersOn(e.target.checked)} className="accent-teal w-4 h-4" /> Detect different speakers</label>
+        </div>
+        <Btn primary onClick={transcribe} disabled={!file || busy === 'transcribe' || recording}>{busy === 'transcribe' ? 'Transcribing... this can take a minute' : 'Convert to text'}</Btn>
+      </div>
+
+      {segments && segments.length > 0 && (
+        <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-6 mb-6 animate-fadeIn">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <h3 className="text-sm font-semibold text-charcoal">Transcript</h3>
+            <div className="flex flex-wrap gap-2">
+              <Btn onClick={() => copy(plainText(false))}>Copy</Btn><Btn onClick={exportTXT}>TXT</Btn><Btn onClick={exportPDF}>PDF</Btn><Btn onClick={exportSRT}>Subtitles (SRT)</Btn>
+            </div>
+          </div>
+          {speakers.length > 1 && (
+            <div className="flex flex-wrap gap-2 mb-3">
+              {speakers.map(sp => <input key={sp} value={names[sp] ?? sp} onChange={(e) => setNames({ ...names, [sp]: e.target.value })} aria-label={`Rename ${sp}`} className="px-3 py-1.5 border-2 border-sandDark rounded-lg text-xs w-32 bg-warmWhite outline-none focus:border-teal" />)}
+              <span className="text-xs text-charcoalLight self-center">Click a name to rename a speaker</span>
+            </div>
+          )}
+          <div className="max-h-96 overflow-y-auto space-y-3 pr-1">
+            {segments.map((s, i) => (
+              <div key={i} className="text-sm">
+                <div className="text-[11px] font-semibold text-teal mb-0.5">{speakerOn() ? speakerName(s.speaker) + ' · ' : ''}{clockLabel(s.start)}</div>
+                <div dir="auto" className="text-charcoal leading-relaxed">{s.text}</div>
+              </div>
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-2 mt-4 pt-4 border-t border-sandDark">
+            <Btn onClick={doSummary} disabled={busy === 'summary'}>{busy === 'summary' ? 'Summarizing...' : 'Summary & chapters'}</Btn>
+            <Btn onClick={() => onSendToTTS(onlyText())}>Read it aloud</Btn>
+          </div>
+        </div>
+      )}
+
+      {summary && (
+        <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-6 mb-6 animate-fadeIn" dir="auto">
+          <h3 className="text-sm font-semibold text-charcoal mb-2">Summary</h3>
+          <p className="text-sm text-charcoal mb-4">{summary.summary}</p>
+          {summary.keyPoints.length > 0 && <><h4 className="text-xs font-semibold text-charcoalLight uppercase mb-1">Key points</h4><ul className="list-disc ml-5 text-sm text-charcoal mb-4 space-y-1">{summary.keyPoints.map((k, i) => <li key={i}>{k}</li>)}</ul></>}
+          {summary.actionItems.length > 0 && <><h4 className="text-xs font-semibold text-charcoalLight uppercase mb-1">Action items</h4><ul className="list-disc ml-5 text-sm text-charcoal mb-4 space-y-1">{summary.actionItems.map((k, i) => <li key={i}>{k}</li>)}</ul></>}
+          {summary.chapters.length > 0 && <><h4 className="text-xs font-semibold text-charcoalLight uppercase mb-1">Chapters</h4><ul className="text-sm text-charcoal space-y-1">{summary.chapters.map((c, i) => <li key={i}><span className="font-mono text-teal mr-2">{clockLabel(c.time)}</span>{c.title}</li>)}</ul></>}
+        </div>
+      )}
+
+      {segments && segments.length > 0 && (
+        <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-6 animate-fadeIn">
+          <h3 className="text-sm font-semibold text-charcoal mb-3">Translate the transcript</h3>
+          <div className="flex flex-wrap items-end gap-3 mb-3">
+            <div className="w-56"><SearchableDropdown options={LANGUAGES} value={target} onChange={setTarget} placeholder="Translate to" label="Translate to" icon={Icons.Globe} /></div>
+            <div className="pb-0.5"><Btn primary onClick={doTranslate} disabled={busy === 'translate'}>{busy === 'translate' ? 'Translating...' : 'Translate'}</Btn></div>
+          </div>
+          {translation && (
+            <>
+              <div dir="auto" className="p-4 bg-sand/40 border-2 border-sandDark rounded-xl text-sm text-charcoal whitespace-pre-wrap">{translation}</div>
+              <div className="flex gap-2 mt-3"><Btn onClick={() => copy(translation)}>Copy</Btn><Btn onClick={() => onSendToTTS(translation)}>Read it aloud</Btn></div>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
+// ============================================
 // VOICE ASSISTANT (chat style: speak or type, replies appear as text and are spoken)
 // ============================================
 const SPEECH_LOCALES = {
@@ -1868,7 +2071,8 @@ const App = () => {
   const navItems = [
     { id: 'tts', label: 'Text to Speech', icon: Icons.Type },
     { id: 'scan', label: 'Scan Text', icon: Icons.Camera },
-     { id: 'assistant', label: 'Voice Assistant', icon: Icons.Mic },
+     { id: 'stt', label: 'Speech to Text', icon: Icons.Type },
+    { id: 'assistant', label: 'Voice Assistant', icon: Icons.Mic },
     { id: 'studio', label: 'Recording Studio', icon: Icons.Waveform },
     { id: 'recordings', label: 'My Recordings', icon: Icons.History },
     { id: 'settings', label: 'Settings', icon: Icons.Settings },
@@ -1878,6 +2082,7 @@ const App = () => {
     switch (activeTab) {
       case 'assistant': return <VoiceAssistant onToast={showToast} />;
       case 'studio': return <RecordingStudio onToast={showToast} onSave={addRecording} />;
+      case 'stt': return <SpeechToText onToast={showToast} onSendToTTS={(t) => { setTtsDraft(t); setActiveTab('tts'); }} />;
       case 'scan': return <ScanText onToast={showToast} onSendToTTS={(t) => { setTtsDraft(t); setActiveTab('tts'); }} />;
       case 'tts': return <TextToSpeech key={ttsDraft} initialText={ttsDraft} onSave={addRecording} onToast={showToast} />;
       
