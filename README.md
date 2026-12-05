@@ -6,8 +6,18 @@
 
 ## Features
 
-| Feature               | Description                                                                                                             |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Feature | Description |
+| --- | --- |
+| **Text to Speech** | Real male and female voices (Google Gemini), 14 languages, speed control and 16 moods (laughing, crying, whisper, news anchor and more) plus laugh, sigh and pause sound effects |
+| **Download** | Save the voice as MP3, WAV, OGG, M4A or MP4 (with an animated waveform) |
+| **Scan Text** | Take a photo with the camera, paste a screenshot or upload an image and get the text back (OCR) |
+| **Speech to Text** | Transcribe audio or video (Urdu, English, mixed), speaker labels, summary and chapters, translation, export as TXT, PDF or SRT subtitles |
+| **Voice Assistant** | Chat by voice or typing, replies appear as text and are spoken; Conversation mode lets you interrupt by talking |
+| **Recording Studio** | Record with pause/resume, live waveform and level meter; multi-track editor with trim, cut, copy, paste, split, merge, fades, volume, speed, pitch and background music; auto-saved in your browser |
+| **My Recordings** | Save, rename, play, download and delete generated audio |
+| **Dark Mode** | Toggle between Light and Dark themes |
+
+--------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | **Text to Speech**    | Type or paste text, choose a language & voice, and generate speech instantly                                            |
 | **Voice Assistant**   | Speak a question, get a spoken answer (Jarvis-style)                                                                    |
 | **Camera OCR**        | Point your camera at any text and scan it directly into the TTS editor                                                  |
