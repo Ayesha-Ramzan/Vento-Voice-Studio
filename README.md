@@ -71,6 +71,8 @@ Voices are generated with Google Gemini text-to-speech (male and female voices, 
 1. Create a free key at https://aistudio.google.com/apikey
 2. Copy `.env.example` to `.env` and paste the key after `GEMINI_API_KEY=`
 
+The free tier limits how many voices you can generate per day for each Gemini voice model (about 10). Vento automatically falls back through several voice models when one runs out, and shows "Voice quota reached" when all are used up.
+
 ### 3. Start the server
 
 **Option A — One click (Windows):**

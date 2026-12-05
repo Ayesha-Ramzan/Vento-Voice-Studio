@@ -173,7 +173,11 @@ const GEMINI_VOICES = [
   { id: 'Puck', name: 'Puck', gender: 'Male' },
 ];
 
-const GEMINI_TTS_MODEL = process.env.GEMINI_TTS_MODEL || 'gemini-3.8-flash-tts';
+// Each model has its own free daily quota, so fall through to the next one when a model is exhausted.
+const GEMINI_TTS_MODELS = (process.env.GEMINI_TTS_MODEL
+  ? [process.env.GEMINI_TTS_MODEL]
+  : ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts', 'gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts']);
+const ttsCooldown = new Map(); // model -> time (ms) before which we skip it after a quota error
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 const VOICE_IDS = new Set(GEMINI_VOICES.map(v => v.id));
 const SPEED_STYLE = { slow: 'speaking slowly', normal: '', fast: 'speaking rapidly' };
@@ -254,12 +258,12 @@ function findAudio(node) {
   return null;
 }
 
-async function synthesizeWithGemini(text, voice, style) {
+async function synthesizeOnce(model, text, voice, style) {
   let data;
   try {
     // Current Interactions API
     data = await geminiFetch(`${GEMINI_BASE}/interactions`, {
-      model: GEMINI_TTS_MODEL,
+      model,
       input: [{ type: 'user_input', content: [{
         type: 'text', text,
         ...(style && { annotations: [{ type: 'speech_metadata', style }] })
@@ -270,7 +274,7 @@ async function synthesizeWithGemini(text, voice, style) {
   } catch (e) {
     if (e.status !== 404 && e.status !== 400) throw e;
     // Older generateContent shape
-    data = await geminiFetch(`${GEMINI_BASE}/models/${GEMINI_TTS_MODEL}:generateContent`, {
+    data = await geminiFetch(`${GEMINI_BASE}/models/${model}:generateContent`, {
       contents: [{ parts: [{ text: style ? `Say ${style}: ${text}` : text }] }],
       generationConfig: {
         responseModalities: ['AUDIO'],
@@ -283,6 +287,21 @@ async function synthesizeWithGemini(text, voice, style) {
   const bytes = Buffer.from(audio.data, 'base64');
   // Already a WAV, or raw PCM that still needs a header.
   return bytes.subarray(0, 4).toString() === 'RIFF' ? bytes : pcmToWav(bytes);
+}
+
+async function synthesizeWithGemini(text, voice, style) {
+  let lastError;
+  for (const model of GEMINI_TTS_MODELS) {
+    if ((ttsCooldown.get(model) || 0) > Date.now()) continue;
+    try {
+      return await synthesizeOnce(model, text, voice, style);
+    } catch (e) {
+      lastError = e;
+      if (e.status === 429) ttsCooldown.set(model, Date.now() + 10 * 60 * 1000);
+      else if (e.status !== 404) throw e;
+    }
+  }
+  throw lastError || Object.assign(new Error('All voice models are busy'), { status: 429 });
 }
 
 app.post('/api/tts/synthesize', async (req, res) => {
