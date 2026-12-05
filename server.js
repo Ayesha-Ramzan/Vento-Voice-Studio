@@ -178,6 +178,34 @@ const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 const VOICE_IDS = new Set(GEMINI_VOICES.map(v => v.id));
 const SPEED_STYLE = { slow: 'speaking slowly', normal: '', fast: 'speaking rapidly' };
 
+// Emotion / style presets. Each is a plain-English acting direction for the model.
+const VOICE_STYLES = {
+  normal: '',
+  happy: 'cheerful, bright and smiling',
+  excited: 'very excited, energetic and thrilled',
+  sad: 'sad, low and heavy-hearted',
+  crying: 'crying and sobbing, voice trembling and breaking with tears, sniffling between words',
+  laughing: 'laughing while speaking, giggling and chuckling between words, clearly amused',
+  angry: 'angry and frustrated, sharp and forceful',
+  whisper: 'whispering softly and secretively',
+  scared: 'scared and nervous, shaky and breathless',
+  sleepy: 'sleepy, yawning and slow',
+  funny: 'playful, silly and comedic with exaggerated expression',
+  dramatic: 'dramatic, theatrical and intense, like a movie trailer',
+  news: 'professional news anchor, clear and authoritative',
+  story: 'warm storyteller, gentle and captivating, like reading a bedtime story',
+  romantic: 'soft, warm and romantic',
+  robot: 'flat robotic monotone with a mechanical feel'
+};
+
+function buildStyle(speed, style, custom) {
+  const parts = [];
+  if (typeof custom === 'string' && custom.trim()) parts.push(custom.trim().slice(0, 120));
+  else if (VOICE_STYLES[style]) parts.push(VOICE_STYLES[style]);
+  if (SPEED_STYLE[speed]) parts.push(SPEED_STYLE[speed]);
+  return parts.join(', ');
+}
+
 // Wrap raw 16-bit mono PCM in a WAV container.
 function pcmToWav(pcm, sampleRate = 24000) {
   const header = Buffer.alloc(44);
@@ -226,8 +254,7 @@ function findAudio(node) {
   return null;
 }
 
-async function synthesizeWithGemini(text, voice, speed) {
-  const style = SPEED_STYLE[speed] || '';
+async function synthesizeWithGemini(text, voice, style) {
   let data;
   try {
     // Current Interactions API
@@ -259,7 +286,7 @@ async function synthesizeWithGemini(text, voice, speed) {
 }
 
 app.post('/api/tts/synthesize', async (req, res) => {
-  const { text, voice, speed } = req.body;
+  const { text, voice, speed, style, customStyle } = req.body;
 
   if (typeof text !== 'string' || !text.trim()) {
     return res.status(400).json({ error: 'Text is required' });
@@ -273,7 +300,7 @@ app.post('/api/tts/synthesize', async (req, res) => {
   const voiceId = VOICE_IDS.has(voice) ? voice : 'Kore';
 
   try {
-    const wav = await synthesizeWithGemini(text, voiceId, speed);
+    const wav = await synthesizeWithGemini(text, voiceId, buildStyle(speed, style, customStyle));
     res.setHeader('Content-Type', 'audio/wav');
     res.send(wav);
   } catch (error) {
@@ -348,6 +375,10 @@ app.get('/api/languages', (req, res) => {
       { code: 'tr', name: 'Turkish', flag: '🇹🇷' },
     ]
   });
+});
+
+app.get('/api/styles', (req, res) => {
+  res.json({ styles: Object.keys(VOICE_STYLES) });
 });
 
 app.get('/api/voices/:language', (req, res) => {

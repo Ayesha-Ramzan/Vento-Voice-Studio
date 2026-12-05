@@ -126,6 +126,17 @@ const GEMINI_VOICES = [
   { id: 'Charon', name: 'Charon (Male)', gender: 'Male' },
   { id: 'Puck', name: 'Puck (Male)', gender: 'Male' },
 ];
+// Emotion / style presets sent to the server. The labels are what people see.
+const VOICE_STYLES = [
+  { id: 'normal', label: 'Normal', emoji: '🙂' }, { id: 'happy', label: 'Happy', emoji: '😄' },
+  { id: 'excited', label: 'Excited', emoji: '🤩' }, { id: 'laughing', label: 'Laughing', emoji: '😂' },
+  { id: 'crying', label: 'Crying', emoji: '😭' }, { id: 'sad', label: 'Sad', emoji: '😢' },
+  { id: 'angry', label: 'Angry', emoji: '😠' }, { id: 'scared', label: 'Scared', emoji: '😱' },
+  { id: 'whisper', label: 'Whisper', emoji: '🤫' }, { id: 'sleepy', label: 'Sleepy', emoji: '😴' },
+  { id: 'funny', label: 'Funny', emoji: '🤪' }, { id: 'dramatic', label: 'Dramatic', emoji: '🎬' },
+  { id: 'news', label: 'News anchor', emoji: '📰' }, { id: 'story', label: 'Storyteller', emoji: '📖' },
+  { id: 'romantic', label: 'Romantic', emoji: '💞' }, { id: 'robot', label: 'Robot', emoji: '🤖' },
+];
 const VOICES = Object.fromEntries(["en", "ur", "ar", "hi", "es", "fr", "de", "zh", "ja", "ko", "pt", "ru", "it", "tr"].map(c => [c, GEMINI_VOICES]));
 
 const ACCENTS = [
@@ -542,6 +553,9 @@ const TextToSpeech = ({ onSave, onToast, initialText = '' }) => {
   const [generatedAudio, setGeneratedAudio] = useState(null);
   const [audioBlob, setAudioBlob] = useState(null);
   const [speed, setSpeed] = useState('normal');
+  const [style, setStyle] = useState('normal');
+  const [customStyle, setCustomStyle] = useState('');
+  const textRef = useRef(null);
   const [showDownloadMenu, setShowDownloadMenu] = useState(false);
   const [isConverting, setIsConverting] = useState(false);
   const maxChars = 5000;
@@ -581,6 +595,15 @@ const TextToSpeech = ({ onSave, onToast, initialText = '' }) => {
     });
   };
 
+  // Sound effects the voice model performs instead of reading them out.
+  const insertTag = (tag) => {
+    const el = textRef.current;
+    const at = el ? el.selectionStart : text.length;
+    const next = (text.slice(0, at) + tag + ' ' + text.slice(el ? el.selectionEnd : at)).slice(0, maxChars);
+    setText(next);
+    setTimeout(() => { if (el) { el.focus(); el.setSelectionRange(at + tag.length + 1, at + tag.length + 1); } }, 0);
+  };
+
   // Generates real audio on the server. Nothing plays automatically.
   const generateAndSave = async () => {
     if (!text.trim()) { onToast('Please enter some text first', 'error'); return; }
@@ -591,7 +614,7 @@ const TextToSpeech = ({ onSave, onToast, initialText = '' }) => {
       const res = await fetch(`${API_BASE}/api/tts/synthesize`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, voice, speed })
+        body: JSON.stringify({ text, voice, speed, style, customStyle })
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -653,7 +676,7 @@ const TextToSpeech = ({ onSave, onToast, initialText = '' }) => {
       <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-6 mb-6">
         <div className="mb-4">
           <label className="block text-[13px] font-semibold text-charcoal mb-1.5">Your Text</label>
-          <textarea value={text} onChange={handleTextChange} placeholder="Enter your text here..." className="w-full h-48 p-4 border-2 border-sandDark rounded-xl text-sm resize-none outline-none focus:border-teal transition-colors bg-sand/30" />
+          <textarea ref={textRef} value={text} onChange={handleTextChange} placeholder="Enter your text here..." className="w-full h-48 p-4 border-2 border-sandDark rounded-xl text-sm resize-none outline-none focus:border-teal transition-colors bg-sand/30" />
           <div className="flex justify-between mt-2 text-xs">
             <span className={`font-medium ${text.length >= maxChars ? 'text-red-500' : 'text-charcoalLight'}`}>{text.length} / {maxChars} characters</span>
             {text.length >= maxChars && <span className="text-red-500 font-medium">Limit reached</span>}
@@ -662,6 +685,23 @@ const TextToSpeech = ({ onSave, onToast, initialText = '' }) => {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
           <SearchableDropdown options={LANGUAGES} value={language} onChange={setLanguage} placeholder="Select language" label="Language" icon={Icons.Globe} />
           <SearchableDropdown options={voices.map(v => ({ ...v, code: v.id }))} value={voice} onChange={setVoice} placeholder="Select voice" label="Voice" icon={Icons.Volume2} />
+        </div>
+        <div className="mb-5">
+          <label className="block text-[13px] font-semibold text-charcoal mb-1.5">Mood &amp; style</label>
+          <div className="flex flex-wrap gap-2">
+            {VOICE_STYLES.map(st => (
+              <button key={st.id} onClick={() => { setStyle(st.id); setCustomStyle(''); }} className={`px-3 py-1.5 rounded-full text-sm border-2 transition-colors ${style === st.id && !customStyle ? 'bg-teal text-white border-teal' : 'border-sandDark text-charcoal hover:bg-sand'}`}>{st.emoji} {st.label}</button>
+            ))}
+          </div>
+          <input value={customStyle} onChange={(e) => setCustomStyle(e.target.value.slice(0, 120))} placeholder="Or describe your own style, e.g. a grumpy pirate" className="mt-2 w-full max-w-md px-3 py-2 border-2 border-sandDark rounded-xl text-sm outline-none focus:border-teal bg-warmWhite" />
+        </div>
+        <div className="mb-5">
+          <label className="block text-[13px] font-semibold text-charcoal mb-1.5">Add a sound effect at the cursor</label>
+          <div className="flex flex-wrap gap-2">
+            {[['😂 Laugh', '<laugh>'], ['😮‍💨 Sigh', '<sigh>'], ['⏸ Short pause', '<short pause>'], ['⏸ Long pause', '<long pause>']].map(([label, tag]) => (
+              <button key={tag} onClick={() => insertTag(tag)} className="px-3 py-1.5 rounded-lg text-xs border-2 border-sandDark text-charcoal hover:bg-sand">{label}</button>
+            ))}
+          </div>
         </div>
         <div className="mb-6">
           <label className="block text-[13px] font-semibold text-charcoal mb-1.5">Speed</label>
