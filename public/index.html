@@ -896,254 +896,180 @@ const ScanText = ({ onToast, onSendToTTS }) => {
 };
 
 // ============================================
-// VOICE ASSISTANT (like Jarvis)
+// VOICE ASSISTANT (chat style: speak or type, replies appear as text and are spoken)
 // ============================================
+const SPEECH_LOCALES = {
+  en: 'en-US', ur: 'ur-PK', ar: 'ar-SA', hi: 'hi-IN', es: 'es-ES', fr: 'fr-FR', de: 'de-DE',
+  zh: 'zh-CN', ja: 'ja-JP', ko: 'ko-KR', pt: 'pt-BR', ru: 'ru-RU', it: 'it-IT', tr: 'tr-TR'
+};
+
 const VoiceAssistant = ({ onToast }) => {
+  const [messages, setMessages] = useState([]);
+  const [input, setInput] = useState('');
   const [isListening, setIsListening] = useState(false);
-  const [transcript, setTranscript] = useState('');
-  const [answer, setAnswer] = useState('');
-  const [isSpeaking, setIsSpeaking] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [systemVoices, setSystemVoices] = useState([]);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [language, setLanguage] = useState('en');
+  const [voice, setVoice] = useState('Kore');
+  const [speakReplies, setSpeakReplies] = useState(true);
   const recognitionRef = useRef(null);
+  const audioRef = useRef(null);
+  const messagesRef = useRef([]);
+  const bottomRef = useRef(null);
+  const speakRepliesRef = useRef(true);
+  const voiceRef = useRef('Kore');
+  const languageRef = useRef('en');
 
-  // Load system voices
-  useEffect(() => {
-    const loadVoices = () => {
-      const voices = window.speechSynthesis.getVoices();
-      setSystemVoices(voices);
-    };
+  useEffect(() => { messagesRef.current = messages; bottomRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages, isLoading]);
+  useEffect(() => { speakRepliesRef.current = speakReplies; if (!speakReplies) stopSpeaking(); }, [speakReplies]);
+  useEffect(() => { voiceRef.current = voice; }, [voice]);
+  useEffect(() => { languageRef.current = language; }, [language]);
+  useEffect(() => () => { stopSpeaking(); recognitionRef.current?.abort(); }, []);
 
-    loadVoices();
-    window.speechSynthesis.onvoiceschanged = loadVoices;
-    
-    return () => {
-      window.speechSynthesis.onvoiceschanged = null;
-    };
-  }, []);
+  const stopSpeaking = () => {
+    if (audioRef.current) { audioRef.current.pause(); audioRef.current = null; }
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
+    setIsSpeaking(false);
+  };
 
-  // Initialize speech recognition
-  useEffect(() => {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      onToast('Speech Recognition not supported in this browser!', 'error');
-      return;
+  const speak = async (text) => {
+    stopSpeaking();
+    setIsSpeaking(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/tts/synthesize`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, voice: voiceRef.current })
+      });
+      if (!res.ok) throw new Error('voice unavailable');
+      const url = URL.createObjectURL(await res.blob());
+      const audio = new Audio(url);
+      audioRef.current = audio;
+      audio.onended = () => { setIsSpeaking(false); URL.revokeObjectURL(url); };
+      audio.onerror = () => setIsSpeaking(false);
+      await audio.play();
+    } catch (err) {
+      // Fall back to the browser's own voice so the assistant still talks.
+      if (!window.speechSynthesis) { setIsSpeaking(false); return; }
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = SPEECH_LOCALES[languageRef.current] || 'en-US';
+      u.onend = () => setIsSpeaking(false);
+      u.onerror = () => setIsSpeaking(false);
+      window.speechSynthesis.speak(u);
     }
+  };
 
-    const recognition = new SpeechRecognition();
-    recognition.continuous = false;
-    recognition.interimResults = true;
-    recognition.lang = 'en-US';
-
-    recognition.onstart = () => {
-      setIsListening(true);
-      setTranscript('');
-    };
-
-    recognition.onresult = (event) => {
-      let finalTranscript = '';
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        if (event.results[i].isFinal) {
-          finalTranscript += event.results[i][0].transcript;
-        }
-      }
-      setTranscript(finalTranscript);
-    };
-
-    recognition.onend = () => {
-      setIsListening(false);
-    };
-
-    recognition.onerror = (event) => {
-      console.error('Speech recognition error:', event.error);
-      onToast(`Speech recognition error: ${event.error}`, 'error');
-      setIsListening(false);
-    };
-
-    recognitionRef.current = recognition;
-  }, [onToast]);
-
-  // Get answer from API
-  const getAnswerFromAPI = async (question) => {
+  const send = async (raw) => {
+    const question = (raw || '').trim();
+    if (!question || isLoading) return;
+    stopSpeaking();
+    const history = messagesRef.current.slice(-10).map(m => ({ role: m.role, text: m.text }));
+    setMessages(prev => [...prev, { id: Date.now(), role: 'user', text: question }]);
+    setInput('');
     setIsLoading(true);
     try {
-      const response = await api.post('/api/llm/chat', { question });
-      if (response.success) {
-        return response.answer;
-      }
+      const response = await api.post('/api/llm/chat', { question, messages: history });
+      if (!response.success) throw new Error(response.error || 'No answer');
+      setMessages(prev => [...prev, { id: Date.now() + 1, role: 'assistant', text: response.answer }]);
+      if (speakRepliesRef.current) speak(response.answer);
     } catch (err) {
-      console.error('API Error:', err);
-    } finally {
-      setIsLoading(false);
+      console.error('Assistant error:', err);
+      setMessages(prev => [...prev, { id: Date.now() + 1, role: 'assistant', text: 'Sorry, I could not get an answer right now. Please try again.', error: true }]);
     }
-
-    // Fallback if API fails
-    const q = question.toLowerCase().trim();
-    if (q.includes('hello') || q.includes('hi') || q.includes('hey')) {
-      return 'Hello! How can I help you today?';
-    }
-    if (q.includes('how are you')) {
-      return 'I am doing great, thank you for asking! How about you?';
-    }
-    if (q.includes('what is your name') || q.includes('who are you')) {
-      return 'My name is Vento Assistant, your personal voice assistant!';
-    }
-    if (q.includes('time')) {
-      const now = new Date();
-      return `The current time is ${now.toLocaleTimeString()}`;
-    }
-    if (q.includes('date')) {
-      const now = new Date();
-      return `Today is ${now.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}`;
-    }
-    if (q.includes('vento') || q.includes('what can you do')) {
-      return 'I can help you with text to speech, scanning text, and answer your questions!';
-    }
-    return `That's an interesting question! I'm still learning, but I'll do my best to help.`;
+    setIsLoading(false);
   };
 
-  const speakAnswer = (answerText) => {
-    if (!window.speechSynthesis) return;
-    setAnswer(answerText); // Show the answer text
-    setIsSpeaking(true);
-    const utterance = new SpeechSynthesisUtterance(answerText);
-    utterance.lang = 'en-US';
-    utterance.rate = 1;
-    utterance.pitch = 1;
-
-    // Try to use a male voice (like Jarvis)
-    const maleVoice = systemVoices.find(v => isSystemVoiceMale(v.name));
-    if (maleVoice) utterance.voice = maleVoice;
-
-    utterance.onend = () => setIsSpeaking(false);
-    utterance.onerror = () => setIsSpeaking(false);
-
-    window.speechSynthesis.speak(utterance);
+  const toggleListening = () => {
+    if (isListening) { recognitionRef.current?.stop(); return; }
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) { onToast('Speech recognition is not supported in this browser. Use Chrome or Edge, or type instead.', 'error'); return; }
+    stopSpeaking();
+    const recognition = new SpeechRecognition();
+    recognition.lang = SPEECH_LOCALES[language] || 'en-US';
+    recognition.continuous = false;
+    recognition.interimResults = true;
+    let finalText = '';
+    recognition.onstart = () => { setIsListening(true); setInput(''); };
+    recognition.onresult = (event) => {
+      let interim = '';
+      finalText = '';
+      for (let i = 0; i < event.results.length; i++) {
+        const t = event.results[i][0].transcript;
+        if (event.results[i].isFinal) finalText += t; else interim += t;
+      }
+      setInput(finalText + interim);
+    };
+    recognition.onerror = (event) => {
+      if (event.error !== 'no-speech' && event.error !== 'aborted') onToast(`Microphone error: ${event.error}`, 'error');
+    };
+    recognition.onend = () => {
+      setIsListening(false);
+      if (finalText.trim()) send(finalText);
+    };
+    recognitionRef.current = recognition;
+    recognition.start();
   };
 
-  const toggleListening = async () => {
-    if (isListening) {
-      recognitionRef.current?.stop();
-      return;
-    }
-
-    if (isSpeaking) {
-      window.speechSynthesis.cancel();
-      setIsSpeaking(false);
-      return;
-    }
-
-    if (transcript) {
-      // If we have a transcript, answer it
-      const answer = await getAnswerFromAPI(transcript);
-      speakAnswer(answer);
-    } else {
-      // Start listening
-      recognitionRef.current?.start();
-    }
-  };
-
-  const handleKeyDown = async (e) => {
-    if (e.key === 'Enter' && transcript) {
-      const answer = await getAnswerFromAPI(transcript);
-      speakAnswer(answer);
-    }
-  };
+  const clearChat = () => { stopSpeaking(); setMessages([]); setInput(''); };
 
   return (
-    <div className="animate-fadeIn max-w-3xl mx-auto">
-      <div className="mb-6">
-        <h2 className="text-2xl font-display font-bold text-charcoal mb-1">Voice Assistant</h2>
-        <p className="text-charcoalLight text-sm">Ask me anything, I'll respond only with voice!</p>
+    <div className="animate-fadeIn max-w-3xl mx-auto flex flex-col" style={{ height: 'calc(100vh - 9rem)', minHeight: '28rem' }}>
+      <div className="mb-4 flex items-start justify-between gap-3 flex-wrap">
+        <div>
+          <h2 className="text-2xl font-display font-bold text-charcoal mb-1">Voice Assistant</h2>
+          <p className="text-charcoalLight text-sm">Talk or type. Your words and the replies appear below.</p>
+        </div>
+        <div className="flex items-end gap-2 flex-wrap">
+          <div className="w-44"><SearchableDropdown options={LANGUAGES} value={language} onChange={setLanguage} placeholder="Language" label="I speak" icon={Icons.Globe} /></div>
+          <div className="w-44"><SearchableDropdown options={GEMINI_VOICES.map(v => ({ ...v, code: v.id }))} value={voice} onChange={setVoice} placeholder="Voice" label="Reply voice" icon={Icons.Volume2} /></div>
+        </div>
       </div>
 
-      <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-8 mb-6 text-center">
-        <div className="mb-6">
-          <button 
-            onClick={toggleListening}
-            className={`w-32 h-32 rounded-full flex items-center justify-center mx-auto transition-all duration-300 ${isListening ? 'bg-red-500 animate-pulse scale-110' : isSpeaking ? 'bg-accent' : 'bg-teal hover:bg-tealDark'} text-white shadow-lg`}
-          >
-            <Icons.Mic s={48} />
-          </button>
-        </div>
-
-        <div className="mb-4">
-          <p className="text-sm font-semibold text-charcoal mb-2">
-            {isListening ? 'Listening...' : isSpeaking ? 'Speaking...' : 'Tap to start listening!'}
-          </p>
-          {isListening && (
-            <div className="flex items-center justify-center gap-1 h-8">
-              {Array.from({length:12}).map((_,i) => (
-                <div key={i} className="w-2 rounded-full bg-teal animate-wave" style={{animationDelay: `${i*0.05}s`}}></div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div className="p-4 bg-sand/50 border border-sandDark rounded-xl mb-4">
-          <label className="block text-xs font-semibold text-charcoalLight uppercase tracking-wide mb-2">
-            Your Question
-          </label>
-          <textarea
-            value={transcript}
-            onChange={(e) => setTranscript(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder="Your question will appear here..."
-            className="w-full p-3 border-0 rounded-lg text-sm bg-transparent outline-none resize-none"
-            rows={3}
-          />
-        </div>
-
-        {answer && (
-          <div className="p-4 bg-teal/10 border border-teal/30 rounded-xl mb-4">
-            <label className="block text-xs font-semibold text-teal uppercase tracking-wide mb-2">
-              Jarvis's Answer
-            </label>
-            <p className="text-sm text-charcoal leading-relaxed">{answer}</p>
+      <div className="flex-1 bg-warmWhite border-2 border-sandDark rounded-2xl p-4 overflow-y-auto mb-3 space-y-3">
+        {messages.length === 0 && !isLoading && (
+          <div className="h-full flex flex-col items-center justify-center text-center text-charcoalLight px-6">
+            <div className="w-14 h-14 rounded-full bg-teal/10 flex items-center justify-center mb-3"><Icons.Mic s={26} c="text-teal" /></div>
+            <p className="font-medium text-charcoal mb-1">Tap the mic and start talking</p>
+            <p className="text-xs">Try: "What can you do?", "Tell me a short story", or ask anything in your language.</p>
           </div>
         )}
-
-        <div className="flex justify-center gap-3">
-          <button 
-            onClick={async () => {
-              if (transcript) {
-                const ans = await getAnswerFromAPI(transcript);
-                speakAnswer(ans);
-              }
-            }}
-            disabled={!transcript || isSpeaking || isLoading}
-            className="flex items-center gap-2 px-6 py-3 bg-teal hover:bg-tealDark text-white rounded-xl font-medium text-sm transition-colors disabled:opacity-50"
-          >
-            {isLoading ? <Icons.Loader s={16} /> : <Icons.Play s={16} />}
-            {isLoading ? ' Thinking...' : ' Get Answer'}
-          </button>
-          <button 
-            onClick={() => {
-              setTranscript('');
-              setAnswer('');
-            }}
-            disabled={!transcript && !answer}
-            className="flex items-center gap-2 px-6 py-3 border-2 border-sandDark text-charcoal hover:bg-sand rounded-xl font-medium text-sm transition-colors disabled:opacity-50"
-          >
-            <Icons.X s={16} /> Clear
-          </button>
-        </div>
+        {messages.map(m => (
+          <div key={m.id} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+            <div dir="auto" className={`max-w-[85%] px-4 py-2.5 rounded-2xl text-sm whitespace-pre-wrap break-words ${m.role === 'user' ? 'bg-teal text-white rounded-br-md' : m.error ? 'bg-red-50 text-red-600 border border-red-200 rounded-bl-md' : 'bg-sand text-charcoal rounded-bl-md'}`}>{m.text}</div>
+          </div>
+        ))}
+        {isLoading && (
+          <div className="flex justify-start"><div className="bg-sand text-charcoalLight px-4 py-2.5 rounded-2xl rounded-bl-md text-sm flex items-center gap-2"><Icons.Loader s={14} /> Thinking...</div></div>
+        )}
+        <div ref={bottomRef} />
       </div>
 
-      <div className="bg-warmWhite/80 border-2 border-sandDark/50 rounded-xl p-4">
-        <h3 className="text-sm font-semibold text-charcoal mb-3">Things you can ask:</h3>
-        <ul className="text-sm text-charcoalLight space-y-1">
-          <li>• Hello, how are you?</li>
-          <li>• What's your name?</li>
-          <li>• What time is it?</li>
-          <li>• What's today's date?</li>
-          <li>• What can you do?</li>
-        </ul>
+      <div className="flex items-center gap-2">
+        <button onClick={toggleListening} title={isListening ? 'Stop listening' : 'Start talking'} className={`w-14 h-14 rounded-full flex items-center justify-center flex-shrink-0 text-white shadow-md transition-all ${isListening ? 'bg-red-500 animate-pulse scale-105' : 'bg-teal hover:bg-tealDark'}`}>
+          {isListening ? <Icons.Square s={20} /> : <Icons.Mic s={24} />}
+        </button>
+        <input
+          dir="auto"
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') send(input); }}
+          placeholder={isListening ? 'Listening...' : 'Type a message or tap the mic'}
+          className="flex-1 h-14 px-4 border-2 border-sandDark rounded-2xl text-sm outline-none focus:border-teal transition-colors bg-warmWhite"
+        />
+        <button onClick={() => send(input)} disabled={!input.trim() || isLoading} className="h-14 px-5 bg-teal hover:bg-tealDark text-white rounded-2xl font-medium text-sm transition-colors disabled:opacity-50">Send</button>
+      </div>
+      <div className="flex items-center justify-between mt-2 text-xs text-charcoalLight">
+        <label className="flex items-center gap-2 cursor-pointer select-none">
+          <input type="checkbox" checked={speakReplies} onChange={(e) => setSpeakReplies(e.target.checked)} className="accent-teal" /> Speak replies
+        </label>
+        <div className="flex items-center gap-3">
+          {isSpeaking && <button onClick={stopSpeaking} className="text-red-500 font-medium hover:underline">Stop speaking</button>}
+          {messages.length > 0 && <button onClick={clearChat} className="hover:text-charcoal hover:underline">Clear chat</button>}
+        </div>
       </div>
     </div>
   );
 };
-
 
 // ============================================
 // MY RECORDINGS (WORKING with API)

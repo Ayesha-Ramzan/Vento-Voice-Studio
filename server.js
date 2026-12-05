@@ -200,7 +200,8 @@ async function geminiFetch(url, body) {
   const r = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
-    body: JSON.stringify(body)
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(30000)
   });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) {
@@ -356,21 +357,49 @@ app.get('/api/voices/:language', (req, res) => {
 // ============================================
 // LLM ENDPOINT
 // ============================================
-app.post('/api/llm/chat', async (req, res) => {
-  const { question } = req.body;
+const ASSISTANT_PROMPT = 'You are Vento Assistant, a friendly voice assistant. Reply in the same language the user speaks. Keep answers short, natural and easy to listen to: no markdown, no bullet lists, no emojis.';
+const GEMINI_CHAT_MODEL = process.env.GEMINI_CHAT_MODEL || 'gemini-3.5-flash-lite';
 
-  if (typeof question !== 'string' || !question.trim()) {
+// Accepts either { question } or { messages: [{ role: 'user' | 'assistant', text }] }.
+function normalizeChat(body) {
+  const history = Array.isArray(body.messages) ? body.messages : [];
+  const turns = history
+    .filter(m => m && typeof m.text === 'string' && m.text.trim() && (m.role === 'user' || m.role === 'assistant'))
+    .slice(-20)
+    .map(m => ({ role: m.role, text: m.text.slice(0, 2000) }));
+  if (typeof body.question === 'string' && body.question.trim()) {
+    turns.push({ role: 'user', text: body.question.slice(0, 2000) });
+  }
+  return turns;
+}
+
+app.post('/api/llm/chat', async (req, res) => {
+  const turns = normalizeChat(req.body);
+  const last = turns[turns.length - 1];
+
+  if (!last || last.role !== 'user') {
     return res.status(400).json({ error: 'Question is required' });
   }
+  const question = last.text;
 
   try {
+    if (process.env.GEMINI_API_KEY) {
+      const data = await geminiFetch(`${GEMINI_BASE}/models/${GEMINI_CHAT_MODEL}:generateContent`, {
+        systemInstruction: { parts: [{ text: ASSISTANT_PROMPT }] },
+        contents: turns.map(t => ({ role: t.role === 'assistant' ? 'model' : 'user', parts: [{ text: t.text }] })),
+        generationConfig: { maxOutputTokens: 600 }
+      });
+      const answer = data?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('').trim();
+      if (answer) return res.json({ answer, success: true });
+    }
+
     // If OpenAI is available and we have a real API key, use it
     if (openai && process.env.OPENAI_API_KEY && process.env.OPENAI_API_KEY !== 'demo-key') {
       const completion = await openai.chat.completions.create({
         model: 'gpt-3.5-turbo',
         messages: [
-          { role: 'system', content: 'You are Vento Assistant, a helpful and friendly voice assistant. Keep your answers concise and easy to understand, suitable for being read aloud.' },
-          { role: 'user', content: question }
+          { role: 'system', content: ASSISTANT_PROMPT },
+          ...turns.map(t => ({ role: t.role, content: t.text }))
         ],
         max_tokens: 500
       });
@@ -400,13 +429,13 @@ app.post('/api/llm/chat', async (req, res) => {
     } else if (q.includes('vento') || q.includes('what can you do')) {
       answer = 'I can help you with text to speech, scanning text from images, and answering your questions!';
     } else {
-      answer = "I can only answer a few simple questions right now. Add an OpenAI API key to the server to unlock full answers.";
+      answer = "I can only answer a few simple questions right now. Add a GEMINI_API_KEY to the server to unlock full answers.";
     }
 
     res.json({
       answer,
       success: true,
-      note: 'Using fallback responses - add OpenAI API key for better answers'
+      note: 'Using fallback responses - add GEMINI_API_KEY for better answers'
     });
 
   } catch (error) {
