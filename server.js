@@ -228,12 +228,12 @@ function pcmToWav(pcm, sampleRate = 24000) {
   return Buffer.concat([header, pcm]);
 }
 
-async function geminiFetch(url, body) {
+async function geminiFetch(url, body, timeoutMs = 30000) {
   const r = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(30000)
+    signal: AbortSignal.timeout(timeoutMs)
   });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) {
@@ -370,6 +370,145 @@ app.post('/api/convert', express.raw({ type: ['audio/*', 'application/octet-stre
     res.send(Buffer.concat(chunks));
   });
   ff.stdin.end(req.body);
+});
+
+// ============================================
+// SPEECH TO TEXT, TRANSLATION AND SUMMARIES (Gemini)
+// ============================================
+const LANG_NAMES = {
+  en: 'English', ur: 'Urdu', ar: 'Arabic', hi: 'Hindi', es: 'Spanish', fr: 'French', de: 'German',
+  zh: 'Chinese', ja: 'Japanese', ko: 'Korean', pt: 'Portuguese', ru: 'Russian', it: 'Italian', tr: 'Turkish'
+};
+
+async function geminiJSON(parts, schema, timeoutMs = 30000) {
+  const data = await geminiFetch(`${GEMINI_BASE}/models/${GEMINI_CHAT_MODEL}:generateContent`, {
+    contents: [{ role: 'user', parts }],
+    generationConfig: { responseMimeType: 'application/json', responseSchema: schema, temperature: 0.2 }
+  }, timeoutMs);
+  const text = data?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
+  try { return JSON.parse(text); } catch (e) { throw new Error('The model returned an unreadable answer'); }
+}
+
+function requireGemini(req, res) {
+  if (process.env.GEMINI_API_KEY) return true;
+  res.status(503).json({ error: 'GEMINI_API_KEY is not set on the server', code: 'NO_API_KEY' });
+  return false;
+}
+
+function geminiErrorStatus(error) {
+  return error.status === 429 ? 429 : 502;
+}
+
+// Shrink any audio/video upload to small mono MP3 so long recordings fit in one request.
+function toSpeechMp3(inputBuffer) {
+  return new Promise((resolve, reject) => {
+    const tmp = path.join(os.tmpdir(), `vento-stt-${uuidv4()}`);
+    fs.writeFileSync(tmp, inputBuffer);
+    const ff = spawn(ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-i', tmp, '-vn', '-ac', '1', '-ar', '16000', '-b:a', '32k', '-f', 'mp3', 'pipe:1']);
+    const chunks = [];
+    let err = '';
+    ff.stdout.on('data', c => chunks.push(c));
+    ff.stderr.on('data', d => { err += d; });
+    ff.on('error', e => { fs.rmSync(tmp, { force: true }); reject(e); });
+    ff.on('close', code => {
+      fs.rmSync(tmp, { force: true });
+      const out = Buffer.concat(chunks);
+      if (code !== 0 || !out.length) return reject(new Error(err.trim() || 'Could not read this file'));
+      resolve(out);
+    });
+  });
+}
+
+app.post('/api/stt/transcribe', express.raw({ type: () => true, limit: '80mb' }), async (req, res) => {
+  if (!requireGemini(req, res)) return;
+  if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'Audio body is required' });
+  if (!ffmpegPath) return res.status(501).json({ error: 'ffmpeg is not available on this server' });
+
+  const lang = String(req.query.lang || 'auto');
+  const speakers = req.query.speakers !== '0';
+  const hint = lang === 'auto' ? 'The language is unknown; detect it.'
+    : lang === 'mixed' ? 'The speaker mixes Urdu and English in the same sentences.'
+    : `The main language is ${LANG_NAMES[lang] || 'unknown'}.`;
+
+  try {
+    let mp3;
+    try { mp3 = await toSpeechMp3(req.body); }
+    catch (e) { return res.status(400).json({ error: 'Could not read this audio or video file' }); }
+
+    const prompt = [
+      'Transcribe this audio faithfully, in order.',
+      hint,
+      'Spoken Urdu must be written in Urdu script (for example: السلام علیکم، آپ کیسے ہیں؟), never in Roman Urdu or Latin letters. Spoken English is written in Latin letters. When the speaker switches between Urdu and English, keep each word in the language it was spoken; never translate.',
+      speakers ? 'Identify the different speakers and label them "Speaker 1", "Speaker 2" and so on, consistently.' : 'Use "Speaker 1" for every segment.',
+      'Add correct punctuation and capitalisation, and fix obvious grammar slips only where the meaning stays exactly the same. Remove filler sounds like "um". Do not invent words.',
+      'Split into segments of one sentence or one speaker turn each. Give each segment start and end times in seconds from the beginning of the audio.',
+      'If there is no speech, return an empty segments list.'
+    ].join(' ');
+
+    const result = await geminiJSON(
+      [{ inlineData: { mimeType: 'audio/mp3', data: mp3.toString('base64') } }, { text: prompt }],
+      {
+        type: 'OBJECT',
+        properties: {
+          language: { type: 'STRING' },
+          segments: { type: 'ARRAY', items: { type: 'OBJECT', properties: {
+            speaker: { type: 'STRING' }, start: { type: 'NUMBER' }, end: { type: 'NUMBER' }, text: { type: 'STRING' }
+          }, required: ['speaker', 'start', 'end', 'text'] } }
+        },
+        required: ['language', 'segments']
+      },
+      120000
+    );
+    res.json({ success: true, language: result.language || '', segments: Array.isArray(result.segments) ? result.segments : [] });
+  } catch (error) {
+    console.error('STT error:', error.message);
+    res.status(geminiErrorStatus(error)).json({ error: error.status === 429 ? 'Transcription quota reached, try again in a minute' : 'Transcription failed' });
+  }
+});
+
+app.post('/api/text/translate', async (req, res) => {
+  if (!requireGemini(req, res)) return;
+  const { text, target, source } = req.body;
+  if (typeof text !== 'string' || !text.trim()) return res.status(400).json({ error: 'Text is required' });
+  if (text.length > 20000) return res.status(400).json({ error: 'Text is too long' });
+  if (!LANG_NAMES[target]) return res.status(400).json({ error: 'Unsupported target language' });
+  try {
+    const result = await geminiJSON(
+      [{ text: `Translate the text below into ${LANG_NAMES[target]}${LANG_NAMES[source] ? ` (it is written in ${LANG_NAMES[source]})` : ''}. Keep the meaning, tone and line breaks. Return only the translation.\n\n${text}` }],
+      { type: 'OBJECT', properties: { translation: { type: 'STRING' } }, required: ['translation'] }
+    );
+    res.json({ success: true, translation: result.translation });
+  } catch (error) {
+    console.error('Translate error:', error.message);
+    res.status(geminiErrorStatus(error)).json({ error: 'Translation failed' });
+  }
+});
+
+app.post('/api/text/summarize', async (req, res) => {
+  if (!requireGemini(req, res)) return;
+  const { text, language } = req.body;
+  if (typeof text !== 'string' || text.trim().length < 20) return res.status(400).json({ error: 'Not enough text to summarize' });
+  if (text.length > 60000) return res.status(400).json({ error: 'Text is too long' });
+  const writeIn = LANG_NAMES[language] || 'the same language as the text';
+  try {
+    const result = await geminiJSON(
+      [{ text: `Summarize this transcript. Write in ${writeIn}. Give a short summary (2-4 sentences), up to 8 key points, any action items, and chapters. Each chapter has a time in seconds (use the [seconds] markers in the transcript when present, otherwise 0) and a short title.\n\n${text}` }],
+      {
+        type: 'OBJECT',
+        properties: {
+          summary: { type: 'STRING' },
+          keyPoints: { type: 'ARRAY', items: { type: 'STRING' } },
+          actionItems: { type: 'ARRAY', items: { type: 'STRING' } },
+          chapters: { type: 'ARRAY', items: { type: 'OBJECT', properties: { time: { type: 'NUMBER' }, title: { type: 'STRING' } }, required: ['time', 'title'] } }
+        },
+        required: ['summary', 'keyPoints', 'actionItems', 'chapters']
+      }
+    );
+    res.json({ success: true, ...result });
+  } catch (error) {
+    console.error('Summarize error:', error.message);
+    res.status(geminiErrorStatus(error)).json({ error: 'Summary failed' });
+  }
 });
 
 // ============================================
