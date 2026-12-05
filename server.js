@@ -338,10 +338,10 @@ const FORMATS = {
   m4a: { args: ['-codec:a', 'aac', '-b:a', '192k', '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4'], type: 'audio/mp4' },
   wav: { args: ['-f', 'wav'], type: 'audio/wav' },
   mp4: {
-    // Audio plus a plain dark video track so players that need video accept it.
-    video: true,
-    args: ['-c:v', 'libx264', '-tune', 'stillimage', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k',
-      '-shortest', '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4'],
+    // The audio drawn as an animated waveform, so the video is more than a black screen.
+    waveform: true,
+    args: ['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'veryfast', '-c:a', 'aac', '-b:a', '192k',
+      '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4'],
     type: 'video/mp4'
   }
 };
@@ -353,7 +353,11 @@ app.post('/api/convert', express.raw({ type: ['audio/*', 'application/octet-stre
   if (!ffmpegPath) return res.status(501).json({ error: 'ffmpeg is not available on this server' });
 
   const args = ['-hide_banner', '-loglevel', 'error', '-i', 'pipe:0'];
-  if (fmt.video) args.push('-f', 'lavfi', '-i', 'color=c=0x111827:s=640x360:r=2');
+  if (fmt.waveform) {
+    args.push('-f', 'lavfi', '-i', 'color=c=0x0f172a:s=1280x720:r=25',
+      '-filter_complex', "[0:a]showwaves=s=1280x720:mode=cline:colors=0x2dd4bf:rate=25:scale=sqrt,lutrgb=r='clip(val*5,0,255)':g='clip(val*5,0,255)':b='clip(val*5,0,255)',format=rgba[w];[1:v][w]overlay=format=auto,format=yuv420p[v]",
+      '-map', '[v]', '-map', '0:a', '-shortest');
+  }
   args.push(...fmt.args, 'pipe:1');
 
   const ff = spawn(ffmpegPath, args);
