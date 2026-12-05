@@ -516,6 +516,87 @@ app.post('/api/text/summarize', async (req, res) => {
 });
 
 // ============================================
+// IDENTIFY: what is this sound / picture? (Gemini)
+// ============================================
+const SOUND_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    summary: { type: 'STRING' },
+    speechOrSoundHeard: { type: 'BOOLEAN' },
+    sounds: { type: 'ARRAY', items: { type: 'OBJECT', properties: {
+      category: { type: 'STRING' },     // human | animal | machine | nature | music | other
+      label: { type: 'STRING' },        // e.g. "Elderly man", "Young girl", "Dog barking"
+      details: { type: 'STRING' },
+      gender: { type: 'STRING' },       // male | female | unknown | n/a
+      ageGroup: { type: 'STRING' },     // baby | child | teenager | young adult | adult | middle-aged | elderly | n/a
+      confidence: { type: 'NUMBER' }    // 0 to 1
+    }, required: ['category', 'label', 'details', 'gender', 'ageGroup', 'confidence'] } }
+  },
+  required: ['summary', 'speechOrSoundHeard', 'sounds']
+};
+
+app.post('/api/identify/audio', express.raw({ type: () => true, limit: '40mb' }), async (req, res) => {
+  if (!requireGemini(req, res)) return;
+  if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'Audio body is required' });
+  if (!ffmpegPath) return res.status(501).json({ error: 'ffmpeg is not available on this server' });
+  try {
+    let mp3;
+    try { mp3 = await toSpeechMp3(req.body); }
+    catch (e) { return res.status(400).json({ error: 'Could not read this audio file' }); }
+    const prompt = [
+      'Listen carefully and identify every distinct sound source in this audio.',
+      'For a human voice, say whether it sounds like a man, woman, boy, girl or baby, and the age group (baby, child, teenager, young adult, adult, middle-aged, elderly), for example "Elderly man" or "Young girl". Voice-based age and gender are estimates, so lower the confidence when unsure.',
+      'For an animal, name the most likely species (for example dog, cat, cow, rooster, bird, lion) and what it is doing (barking, meowing, roaring).',
+      'Also list other sounds (machines, vehicles, music, water, wind, and so on).',
+      'Use category "human", "animal", "machine", "nature", "music" or "other". Use "n/a" for gender and ageGroup when the source is not a person.',
+      'Do not name real people. If the audio is silent or unclear, say so and return an empty list. Never invent sounds that are not there.',
+      'Write the summary in one or two plain sentences.'
+    ].join(' ');
+    const result = await geminiJSON([{ inlineData: { mimeType: 'audio/mp3', data: mp3.toString('base64') } }, { text: prompt }], SOUND_SCHEMA, 60000);
+    res.json({ success: true, ...result });
+  } catch (error) {
+    console.error('Identify audio error:', error.message);
+    res.status(geminiErrorStatus(error)).json({ error: error.status === 429 ? 'Quota reached, try again in a minute' : 'Could not analyse this sound' });
+  }
+});
+
+const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+app.post('/api/identify/image', express.raw({ type: () => true, limit: '15mb' }), async (req, res) => {
+  if (!requireGemini(req, res)) return;
+  const mime = String(req.headers['content-type'] || '').split(';')[0].trim();
+  if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'Image body is required' });
+  if (!IMAGE_TYPES.has(mime)) return res.status(400).json({ error: 'Please use a JPG, PNG, WebP or GIF image' });
+  try {
+    const prompt = [
+      'Look at this picture and say what is in it.',
+      'First decide the overall kind: "human" if people are the main subject, "animal", "non-living" for objects, food, vehicles, buildings or scenery, "plant", or "mixed" if several kinds matter.',
+      'Then list the main things you can see. For a person, describe them generally (for example "adult man", "young girl", "elderly woman") and what they are doing. For an animal, give the most likely species or breed. For objects, name them.',
+      'Never name or identify a real person from their face. Only describe them in general terms.',
+      'Be honest about uncertainty and lower the confidence if the image is blurry or unclear. Write the summary in one or two plain sentences.'
+    ].join(' ');
+    const result = await geminiJSON(
+      [{ inlineData: { mimeType: mime, data: req.body.toString('base64') } }, { text: prompt }],
+      {
+        type: 'OBJECT',
+        properties: {
+          kind: { type: 'STRING' },
+          summary: { type: 'STRING' },
+          items: { type: 'ARRAY', items: { type: 'OBJECT', properties: {
+            name: { type: 'STRING' }, kind: { type: 'STRING' }, details: { type: 'STRING' }, confidence: { type: 'NUMBER' }
+          }, required: ['name', 'kind', 'details', 'confidence'] } }
+        },
+        required: ['kind', 'summary', 'items']
+      },
+      60000
+    );
+    res.json({ success: true, ...result });
+  } catch (error) {
+    console.error('Identify image error:', error.message);
+    res.status(geminiErrorStatus(error)).json({ error: error.status === 429 ? 'Quota reached, try again in a minute' : 'Could not analyse this picture' });
+  }
+});
+
+// ============================================
 // LANGUAGES & VOICES
 // ============================================
 app.get('/api/languages', (req, res) => {
