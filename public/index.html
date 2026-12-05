@@ -1072,6 +1072,488 @@ const VoiceAssistant = ({ onToast }) => {
 };
 
 // ============================================
+// RECORDING STUDIO + AUDIO EDITOR (all processing happens in the browser)
+// ============================================
+const audioCtx = () => (window.__ventoAC = window.__ventoAC || new (window.AudioContext || window.webkitAudioContext)());
+
+const AudioUtil = {
+  make(channels, length) { return audioCtx().createBuffer(channels, Math.max(1, length), audioCtx().sampleRate); },
+  slice(buf, start, end) {
+    const sr = buf.sampleRate;
+    const a = Math.max(0, Math.floor(start * sr));
+    const b = Math.min(buf.length, Math.floor(end * sr));
+    const out = AudioUtil.make(buf.numberOfChannels, b - a);
+    for (let c = 0; c < buf.numberOfChannels; c++) out.getChannelData(c).set(buf.getChannelData(c).subarray(a, Math.max(a, b)));
+    return out;
+  },
+  concat(parts) {
+    const channels = Math.max(...parts.map(p => p.numberOfChannels));
+    const total = parts.reduce((n, p) => n + p.length, 0);
+    const out = AudioUtil.make(channels, total);
+    let pos = 0;
+    for (const p of parts) {
+      for (let c = 0; c < channels; c++) out.getChannelData(c).set(p.getChannelData(Math.min(c, p.numberOfChannels - 1)), pos);
+      pos += p.length;
+    }
+    return out;
+  },
+  remove(buf, start, end) {
+    return AudioUtil.concat([AudioUtil.slice(buf, 0, start), AudioUtil.slice(buf, end, buf.duration)]);
+  },
+  insert(buf, clip, at) {
+    return AudioUtil.concat([AudioUtil.slice(buf, 0, at), clip, AudioUtil.slice(buf, at, buf.duration)]);
+  },
+  fade(buf, start, end, type) {
+    const out = AudioUtil.slice(buf, 0, buf.duration);
+    const a = Math.floor(start * buf.sampleRate), b = Math.min(out.length, Math.floor(end * buf.sampleRate));
+    for (let c = 0; c < out.numberOfChannels; c++) {
+      const d = out.getChannelData(c);
+      for (let i = a; i < b; i++) {
+        const t = (i - a) / Math.max(1, b - a);
+        d[i] *= type === 'in' ? t : 1 - t;
+      }
+    }
+    return out;
+  },
+  speed(buf, factor) {
+    const out = AudioUtil.make(buf.numberOfChannels, Math.floor(buf.length / factor));
+    for (let c = 0; c < buf.numberOfChannels; c++) {
+      const src = buf.getChannelData(c), dst = out.getChannelData(c);
+      for (let i = 0; i < dst.length; i++) {
+        const p = i * factor, i0 = Math.floor(p), f = p - i0;
+        dst[i] = src[i0] * (1 - f) + (src[Math.min(i0 + 1, src.length - 1)] * f);
+      }
+    }
+    return out;
+  },
+  mix(tracks) {
+    const active = tracks.filter(t => !t.muted);
+    if (!active.length) return null;
+    const sr = audioCtx().sampleRate;
+    const length = Math.max(...active.map(t => Math.floor((t.offset + t.buffer.duration) * sr)));
+    const out = AudioUtil.make(2, length);
+    const L = out.getChannelData(0), R = out.getChannelData(1);
+    for (const t of active) {
+      const start = Math.floor(t.offset * sr);
+      const l = t.buffer.getChannelData(0), r = t.buffer.getChannelData(Math.min(1, t.buffer.numberOfChannels - 1));
+      for (let i = 0; i < l.length && start + i < length; i++) { L[start + i] += l[i] * t.gain; R[start + i] += r[i] * t.gain; }
+    }
+    for (let i = 0; i < length; i++) { L[i] = Math.max(-1, Math.min(1, L[i])); R[i] = Math.max(-1, Math.min(1, R[i])); }
+    return out;
+  },
+  toWav(buf) {
+    const ch = buf.numberOfChannels, len = buf.length, sr = buf.sampleRate;
+    const data = new DataView(new ArrayBuffer(44 + len * ch * 2));
+    const str = (o, s) => { for (let i = 0; i < s.length; i++) data.setUint8(o + i, s.charCodeAt(i)); };
+    str(0, 'RIFF'); data.setUint32(4, 36 + len * ch * 2, true); str(8, 'WAVEfmt ');
+    data.setUint32(16, 16, true); data.setUint16(20, 1, true); data.setUint16(22, ch, true);
+    data.setUint32(24, sr, true); data.setUint32(28, sr * ch * 2, true); data.setUint16(32, ch * 2, true); data.setUint16(34, 16, true);
+    str(36, 'data'); data.setUint32(40, len * ch * 2, true);
+    const chans = Array.from({ length: ch }, (_, c) => buf.getChannelData(c));
+    let o = 44;
+    for (let i = 0; i < len; i++) for (let c = 0; c < ch; c++) {
+      const v = Math.max(-1, Math.min(1, chans[c][i]));
+      data.setInt16(o, v < 0 ? v * 0x8000 : v * 0x7fff, true); o += 2;
+    }
+    return new Blob([data], { type: 'audio/wav' });
+  },
+  async decode(blob) { return audioCtx().decodeAudioData(await blob.arrayBuffer()); }
+};
+
+// Tiny IndexedDB key/value store so recordings survive a refresh.
+const StudioDB = {
+  open() {
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open('vento-studio', 1);
+      req.onupgradeneeded = () => req.result.createObjectStore('kv');
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  },
+  async get(key) {
+    const db = await StudioDB.open();
+    return new Promise((resolve, reject) => { const r = db.transaction('kv').objectStore('kv').get(key); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
+  },
+  async set(key, value) {
+    const db = await StudioDB.open();
+    return new Promise((resolve, reject) => { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(value, key); tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); });
+  },
+  async del(key) {
+    const db = await StudioDB.open();
+    return new Promise((resolve, reject) => { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').delete(key); tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); });
+  }
+};
+
+const fmtClock = (s) => { s = Math.max(0, s || 0); const m = Math.floor(s / 60); return `${m}:${(s % 60).toFixed(1).padStart(4, '0')}`; };
+
+// One track's waveform; drag to select a range, click to place the cursor.
+const WaveCanvas = ({ track, total, selection, playhead, onSelect, onCursor, active }) => {
+  const ref = useRef(null);
+  const [width, setWidth] = useState(600);
+  const drag = useRef(null);
+  useEffect(() => {
+    const el = ref.current?.parentElement;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setWidth(Math.max(200, Math.floor(el.clientWidth))));
+    ro.observe(el); setWidth(Math.max(200, Math.floor(el.clientWidth)));
+    return () => ro.disconnect();
+  }, []);
+  const H = 72;
+  useEffect(() => {
+    const cv = ref.current; if (!cv) return;
+    const ctx = cv.getContext('2d');
+    ctx.clearRect(0, 0, width, H);
+    ctx.fillStyle = active ? 'rgba(13,115,119,0.07)' : 'transparent';
+    ctx.fillRect(0, 0, width, H);
+    const x0 = (track.offset / total) * width, x1 = ((track.offset + track.buffer.duration) / total) * width;
+    ctx.fillStyle = track.muted ? '#bbb' : '#1e3a8a';
+    const data = track.buffer.getChannelData(0);
+    const per = data.length / Math.max(1, x1 - x0);
+    for (let x = 0; x < x1 - x0; x++) {
+      let min = 1, max = -1;
+      const a = Math.floor(x * per), b = Math.min(data.length, Math.floor((x + 1) * per) + 1);
+      for (let i = a; i < b; i += Math.max(1, Math.floor((b - a) / 20))) { const v = data[i]; if (v < min) min = v; if (v > max) max = v; }
+      const y1 = (1 - max * track.gain) * H / 2, y2 = (1 - min * track.gain) * H / 2;
+      ctx.fillRect(x0 + x, Math.max(0, y1), 1, Math.max(1, Math.min(H, y2) - Math.max(0, y1)));
+    }
+    if (selection && selection.end > selection.start) {
+      ctx.fillStyle = 'rgba(245,158,11,0.3)';
+      const sx = ((track.offset + selection.start) / total) * width, ex = ((track.offset + selection.end) / total) * width;
+      ctx.fillRect(sx, 0, ex - sx, H);
+    } else if (selection) {
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(((track.offset + selection.start) / total) * width, 0, 2, H);
+    }
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect((playhead / total) * width, 0, 1.5, H);
+  }, [track, total, selection, playhead, width, active]);
+
+  const timeAt = (e) => {
+    const rect = ref.current.getBoundingClientRect();
+    const t = ((e.clientX - rect.left) / rect.width) * total - track.offset;
+    return Math.max(0, Math.min(track.buffer.duration, t));
+  };
+  return (
+    <canvas ref={ref} width={width} height={H} style={{ width: '100%', height: H, touchAction: 'none', cursor: 'text' }}
+      className="rounded-lg border border-sandDark bg-warmWhite block"
+      onPointerDown={(e) => { ref.current.setPointerCapture(e.pointerId); const t = timeAt(e); drag.current = t; onSelect({ start: t, end: t }); onCursor(track.offset + t); }}
+      onPointerMove={(e) => { if (drag.current === null) return; const t = timeAt(e); onSelect({ start: Math.min(drag.current, t), end: Math.max(drag.current, t) }); }}
+      onPointerUp={() => { drag.current = null; }} />
+  );
+};
+
+const RecordingStudio = ({ onToast, onSave }) => {
+  const [tracks, setTracks] = useState([]);
+  const [history, setHistory] = useState([]);
+  const [selId, setSelId] = useState(null);
+  const [selection, setSelection] = useState(null);
+  const [clipboard, setClipboard] = useState(null);
+  const [playhead, setPlayhead] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  // recorder
+  const [devices, setDevices] = useState([]);
+  const [deviceId, setDeviceId] = useState('');
+  const [recState, setRecState] = useState('idle'); // idle | recording | paused
+  const [elapsed, setElapsed] = useState(0);
+  const [level, setLevel] = useState(0);
+  const rec = useRef({});
+  const liveCanvas = useRef(null);
+  const play = useRef({ sources: [], startedAt: 0, startPos: 0, raf: 0 });
+  const trackCounter = useRef(1);
+  const tracksRef = useRef([]);
+  tracksRef.current = tracks;
+
+  const total = Math.max(10, ...tracks.map(t => t.offset + t.buffer.duration));
+  const selTrack = tracks.find(t => t.id === selId) || null;
+
+  // Load saved project and any unsaved recording draft.
+  useEffect(() => {
+    (async () => {
+      try {
+        const saved = await StudioDB.get('project');
+        const list = [];
+        for (const s of saved || []) list.push({ id: s.id, name: s.name, offset: s.offset, gain: s.gain, muted: s.muted, buffer: await AudioUtil.decode(s.wav) });
+        const draft = await StudioDB.get('draft');
+        if (draft && draft.size > 1000) {
+          try { list.push({ id: 'rec' + Date.now(), name: 'Recovered recording', offset: 0, gain: 1, muted: false, buffer: await AudioUtil.decode(draft) }); onToast('Recovered an unsaved recording', 'info'); } catch (e) { /* draft unreadable */ }
+          await StudioDB.del('draft');
+        }
+        trackCounter.current = list.length + 1;
+        setTracks(list);
+      } catch (e) { console.error('Studio load failed', e); }
+      setLoaded(true);
+    })();
+    navigator.mediaDevices?.enumerateDevices().then(d => setDevices(d.filter(x => x.kind === 'audioinput'))).catch(() => {});
+    return () => { stopPlayback(); rec.current.stream?.getTracks().forEach(t => t.stop()); cancelAnimationFrame(rec.current.raf); };
+  }, []);
+
+  // Auto-save the project whenever it changes.
+  useEffect(() => {
+    if (!loaded) return;
+    const id = setTimeout(() => {
+      StudioDB.set('project', tracks.map(t => ({ id: t.id, name: t.name, offset: t.offset, gain: t.gain, muted: t.muted, wav: AudioUtil.toWav(t.buffer) }))).catch(() => {});
+    }, 800);
+    return () => clearTimeout(id);
+  }, [tracks, loaded]);
+
+  // Every edit goes through here so Undo works.
+  const commit = (next) => { setHistory(h => [...h.slice(-19), tracksRef.current]); setTracks(next); };
+  const undo = () => { setHistory(h => { if (!h.length) return h; setTracks(h[h.length - 1]); return h.slice(0, -1); }); };
+  const updateTrack = (id, fn) => commit(tracks.map(t => t.id === id ? fn(t) : t));
+  const addTrack = (buffer, name, extra = {}) => {
+    const t = { id: 't' + Date.now() + Math.random().toString(36).slice(2, 5), name, buffer, offset: 0, gain: 1, muted: false, ...extra };
+    commit([...tracksRef.current, t]); setSelId(t.id); setSelection({ start: 0, end: 0 });
+    return t;
+  };
+
+  // ---------- playback ----------
+  const stopPlayback = () => {
+    const p = play.current;
+    p.sources.forEach(s => { try { s.stop(); } catch (e) {} });
+    p.sources = []; cancelAnimationFrame(p.raf); setIsPlaying(false);
+  };
+  const startPlayback = async () => {
+    stopPlayback();
+    const ctx = audioCtx(); await ctx.resume();
+    const from = playhead >= total - 0.05 ? 0 : playhead;
+    const p = play.current; p.startedAt = ctx.currentTime; p.startPos = from;
+    for (const t of tracksRef.current) {
+      if (t.muted) continue;
+      const end = t.offset + t.buffer.duration;
+      if (end <= from) continue;
+      const src = ctx.createBufferSource(); src.buffer = t.buffer;
+      const g = ctx.createGain(); g.gain.value = t.gain;
+      src.connect(g).connect(ctx.destination);
+      const when = Math.max(0, t.offset - from);
+      src.start(ctx.currentTime + when, Math.max(0, from - t.offset));
+      p.sources.push(src);
+    }
+    setIsPlaying(true);
+    const tick = () => {
+      const pos = p.startPos + (ctx.currentTime - p.startedAt);
+      const maxEnd = Math.max(0, ...tracksRef.current.filter(t => !t.muted).map(t => t.offset + t.buffer.duration));
+      if (pos >= maxEnd) { setPlayhead(maxEnd); stopPlayback(); return; }
+      setPlayhead(pos); p.raf = requestAnimationFrame(tick);
+    };
+    p.raf = requestAnimationFrame(tick);
+  };
+
+  // ---------- recording ----------
+  const drawLive = () => {
+    const r = rec.current; if (!r.analyser) return;
+    const buf = new Uint8Array(r.analyser.fftSize); r.analyser.getByteTimeDomainData(buf);
+    let sum = 0; for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; sum += v * v; }
+    const rms = Math.sqrt(sum / buf.length);
+    setLevel(Math.min(1, rms * 3));
+    const cv = liveCanvas.current;
+    if (cv) {
+      const ctx = cv.getContext('2d'), w = cv.width, h = cv.height;
+      ctx.drawImage(cv, -2, 0);                       // scroll left
+      ctx.clearRect(w - 2, 0, 2, h);
+      const amp = Math.min(1, rms * 4) * h;
+      ctx.fillStyle = r.paused ? '#bbb' : '#1e3a8a';
+      ctx.fillRect(w - 2, (h - amp) / 2, 1.5, Math.max(1, amp));
+    }
+    if (!r.paused && r.startedAt) setElapsed(r.accum + (performance.now() - r.startedAt) / 1000);
+    r.raf = requestAnimationFrame(drawLive);
+  };
+
+  const startRecording = async () => {
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) { onToast('Recording is not supported in this browser', 'error'); return; }
+    try {
+      stopPlayback();
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: deviceId ? { deviceId: { exact: deviceId } } : true });
+      navigator.mediaDevices.enumerateDevices().then(d => setDevices(d.filter(x => x.kind === 'audioinput')));
+      const ctx = audioCtx(); await ctx.resume();
+      const analyser = ctx.createAnalyser(); analyser.fftSize = 1024;
+      ctx.createMediaStreamSource(stream).connect(analyser);
+      const mr = new MediaRecorder(stream);
+      const chunks = [];
+      mr.ondataavailable = (e) => { if (e.data.size) { chunks.push(e.data); StudioDB.set('draft', new Blob(chunks, { type: mr.mimeType })).catch(() => {}); } };
+      mr.onstop = async () => {
+        cancelAnimationFrame(rec.current.raf);
+        stream.getTracks().forEach(t => t.stop());
+        try {
+          const buffer = await AudioUtil.decode(new Blob(chunks, { type: mr.mimeType }));
+          addTrack(buffer, `Recording ${trackCounter.current++}`);
+          onToast('Recording added as a new track', 'success');
+        } catch (e) { onToast('Could not read the recording', 'error'); }
+        await StudioDB.del('draft').catch(() => {});
+        setRecState('idle'); setElapsed(0); setLevel(0);
+        if (liveCanvas.current) liveCanvas.current.getContext('2d').clearRect(0, 0, liveCanvas.current.width, liveCanvas.current.height);
+      };
+      rec.current = { stream, mr, analyser, accum: 0, startedAt: performance.now(), paused: false, raf: 0 };
+      mr.start(1000);
+      setRecState('recording'); setElapsed(0);
+      rec.current.raf = requestAnimationFrame(drawLive);
+    } catch (err) {
+      onToast(err.name === 'NotAllowedError' ? 'Microphone permission was denied' : 'Could not start the microphone', 'error');
+    }
+  };
+  const pauseRecording = () => { const r = rec.current; r.mr.pause(); r.accum += (performance.now() - r.startedAt) / 1000; r.startedAt = 0; r.paused = true; setRecState('paused'); };
+  const resumeRecording = () => { const r = rec.current; r.mr.resume(); r.startedAt = performance.now(); r.paused = false; setRecState('recording'); };
+  const stopRecording = () => rec.current.mr && rec.current.mr.state !== 'inactive' && rec.current.mr.stop();
+
+  // ---------- editing ----------
+  const needTrack = () => { if (!selTrack) { onToast('Select a track first by clicking its waveform', 'warning'); return false; } return true; };
+  const hasRange = () => selection && selection.end - selection.start > 0.01;
+  const doTrim = () => { if (!needTrack()) return; if (!hasRange()) { onToast('Drag on the waveform to select the part to keep', 'warning'); return; }
+    updateTrack(selTrack.id, t => ({ ...t, offset: t.offset + selection.start, buffer: AudioUtil.slice(t.buffer, selection.start, selection.end) })); setSelection({ start: 0, end: 0 }); };
+  const doCopy = () => { if (!needTrack()) return false; if (!hasRange()) { onToast('Drag on the waveform to select what to copy', 'warning'); return false; }
+    setClipboard(AudioUtil.slice(selTrack.buffer, selection.start, selection.end)); onToast('Copied', 'info'); return true; };
+  const doCut = () => { if (!doCopy()) return; updateTrack(selTrack.id, t => ({ ...t, buffer: AudioUtil.remove(t.buffer, selection.start, selection.end) })); setSelection({ start: selection.start, end: selection.start }); };
+  const doPaste = () => { if (!clipboard) { onToast('Nothing copied yet', 'warning'); return; }
+    if (!selTrack) { addTrack(clipboard, `Pasted ${trackCounter.current++}`); return; }
+    const at = selection ? selection.start : selTrack.buffer.duration;
+    updateTrack(selTrack.id, t => ({ ...t, buffer: AudioUtil.insert(t.buffer, clipboard, at) })); };
+  const doSplit = () => { if (!needTrack()) return; const at = selection ? selection.start : 0;
+    if (at < 0.05 || at > selTrack.buffer.duration - 0.05) { onToast('Click inside the waveform where you want to split', 'warning'); return; }
+    const t = selTrack, a = { ...t, buffer: AudioUtil.slice(t.buffer, 0, at) };
+    const b = { ...t, id: 't' + Date.now() + 's', name: t.name + ' (part 2)', offset: t.offset + at, buffer: AudioUtil.slice(t.buffer, at, t.buffer.duration) };
+    commit(tracks.flatMap(x => x.id === t.id ? [a, b] : [x])); setSelection({ start: 0, end: 0 }); };
+  const doMerge = () => { if (!needTrack()) return; const i = tracks.findIndex(t => t.id === selTrack.id);
+    if (i >= tracks.length - 1) { onToast('Merge joins the selected track with the one below it', 'warning'); return; }
+    const a = tracks[i], b = tracks[i + 1];
+    const merged = { ...a, name: a.name + ' + ' + b.name, buffer: AudioUtil.concat([a.buffer, b.buffer]) };
+    commit(tracks.flatMap((x, k) => k === i ? [merged] : k === i + 1 ? [] : [x])); };
+  const doFade = (type) => { if (!needTrack()) return; const d = selTrack.buffer.duration;
+    const s = hasRange() ? selection.start : type === 'in' ? 0 : Math.max(0, d - 1.5), e = hasRange() ? selection.end : type === 'in' ? Math.min(d, 1.5) : d;
+    updateTrack(selTrack.id, t => ({ ...t, buffer: AudioUtil.fade(t.buffer, s, e, type) })); };
+  const doSpeed = (f) => { if (!needTrack()) return; updateTrack(selTrack.id, t => ({ ...t, buffer: AudioUtil.speed(t.buffer, f) })); setSelection({ start: 0, end: 0 }); };
+  const doDelete = (id) => { commit(tracks.filter(t => t.id !== id)); if (selId === id) { setSelId(null); setSelection(null); } };
+
+  const addFile = async (file, asMusic) => {
+    if (!file) return;
+    try {
+      const buffer = await AudioUtil.decode(file);
+      addTrack(buffer, asMusic ? `Music: ${file.name}` : file.name, asMusic ? { gain: 0.3 } : {});
+      onToast(asMusic ? 'Background music added at low volume. Adjust it with the slider.' : 'Audio added', 'success');
+    } catch (e) { onToast('Could not read that audio file', 'error'); }
+  };
+
+  const exportAs = async (format, saveToLibrary) => {
+    const mixed = AudioUtil.mix(tracks);
+    if (!mixed) { onToast('Nothing to export yet', 'warning'); return; }
+    setExporting(true);
+    try {
+      let blob = AudioUtil.toWav(mixed);
+      if (format !== 'wav' && !saveToLibrary) {
+        const res = await fetch(`${API_BASE}/api/convert?format=${format}`, { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: blob });
+        if (!res.ok) throw new Error('Conversion failed');
+        blob = await res.blob();
+      }
+      const url = URL.createObjectURL(blob);
+      if (saveToLibrary) {
+        const d = Math.round(mixed.duration);
+        onSave({ id: Date.now(), title: `Studio mix ${new Date().toLocaleTimeString()}`, text: '', date: new Date().toISOString(), feature: 'Recording Studio', language: '-', voice: '-', duration: `${Math.floor(d / 60)}:${(d % 60).toString().padStart(2, '0')}`, audioUrl: url, thumbnail: 'wave' });
+        onToast('Saved to My Recordings', 'success');
+      } else {
+        const a = document.createElement('a'); a.href = url; a.download = `vento-studio.${format}`; a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+    } catch (e) { onToast(e.message || 'Export failed', 'error'); }
+    setExporting(false);
+  };
+
+  const Btn = ({ onClick, children, disabled, tone }) => (
+    <button onClick={onClick} disabled={disabled} className={`px-3 py-2 rounded-lg text-xs font-medium transition-colors disabled:opacity-40 ${tone === 'primary' ? 'bg-teal hover:bg-tealDark text-white' : 'border-2 border-sandDark text-charcoal hover:bg-sand'}`}>{children}</button>
+  );
+
+  return (
+    <div className="animate-fadeIn max-w-4xl mx-auto">
+      <div className="mb-6">
+        <h2 className="text-2xl font-display font-bold text-charcoal mb-1">Recording Studio</h2>
+        <p className="text-charcoalLight text-sm">Record, edit and mix tracks. Everything is saved in your browser automatically.</p>
+      </div>
+
+      {/* Recorder */}
+      <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-5 mb-5">
+        <div className="flex flex-wrap items-center gap-3 mb-3">
+          <select value={deviceId} onChange={(e) => setDeviceId(e.target.value)} disabled={recState !== 'idle'} className="border-2 border-sandDark rounded-lg px-3 py-2 text-sm bg-warmWhite max-w-xs" aria-label="Microphone">
+            <option value="">Default microphone</option>
+            {devices.map((d, i) => <option key={d.deviceId || i} value={d.deviceId}>{d.label || `Microphone ${i + 1}`}</option>)}
+          </select>
+          <div className="text-2xl font-mono text-charcoal tabular-nums">{fmtClock(elapsed)}</div>
+          <div className="flex items-center gap-2 flex-1 min-w-[120px]" title="Input level">
+            <Icons.Mic s={16} c="text-charcoalLight" />
+            <div className="flex-1 h-2 bg-sandDark rounded-full overflow-hidden"><div className="h-full rounded-full transition-[width] duration-75" style={{ width: `${Math.round(level * 100)}%`, background: level > 0.85 ? '#ef4444' : '#0d7377' }} /></div>
+          </div>
+        </div>
+        <canvas ref={liveCanvas} width={800} height={56} className="w-full h-14 rounded-lg border border-sandDark bg-sand/30 mb-3" />
+        <div className="flex flex-wrap gap-2">
+          {recState === 'idle' && <button onClick={startRecording} className="flex items-center gap-2 px-5 py-2.5 bg-red-500 hover:bg-red-600 text-white rounded-xl text-sm font-medium"><span className="w-2.5 h-2.5 rounded-full bg-white" /> Record</button>}
+          {recState === 'recording' && <button onClick={pauseRecording} className="px-5 py-2.5 bg-accent text-white rounded-xl text-sm font-medium">Pause</button>}
+          {recState === 'paused' && <button onClick={resumeRecording} className="px-5 py-2.5 bg-teal text-white rounded-xl text-sm font-medium">Resume</button>}
+          {recState !== 'idle' && <button onClick={stopRecording} className="flex items-center gap-2 px-5 py-2.5 bg-charcoal text-white rounded-xl text-sm font-medium"><Icons.Square s={14} /> Stop & add track</button>}
+          {recState === 'idle' && <>
+            <label className="px-4 py-2.5 border-2 border-teal text-teal hover:bg-teal hover:text-white rounded-xl text-sm font-medium cursor-pointer transition-colors">Import audio<input type="file" accept="audio/*,video/*" className="hidden" onChange={(e) => { addFile(e.target.files[0], false); e.target.value = ''; }} /></label>
+            <label className="px-4 py-2.5 border-2 border-sandDark text-charcoal hover:bg-sand rounded-xl text-sm font-medium cursor-pointer transition-colors">Add background music<input type="file" accept="audio/*" className="hidden" onChange={(e) => { addFile(e.target.files[0], true); e.target.value = ''; }} /></label>
+          </>}
+        </div>
+      </div>
+
+      {/* Transport + edit toolbar */}
+      <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-5 mb-5">
+        <div className="flex flex-wrap items-center gap-2 mb-3">
+          <button onClick={isPlaying ? stopPlayback : startPlayback} disabled={!tracks.length} className="w-11 h-11 rounded-full bg-teal hover:bg-tealDark text-white flex items-center justify-center disabled:opacity-40" aria-label={isPlaying ? 'Pause' : 'Play all tracks'}>{isPlaying ? <Icons.Pause s={20} /> : <Icons.Play s={20} c="ml-0.5" />}</button>
+          <button onClick={() => { stopPlayback(); setPlayhead(0); }} className="px-3 py-2 text-xs border-2 border-sandDark rounded-lg hover:bg-sand">⏮ Start</button>
+          <span className="font-mono text-sm text-charcoal tabular-nums">{fmtClock(playhead)} / {fmtClock(total)}</span>
+          <div className="flex-1" />
+          <Btn onClick={undo} disabled={!history.length}>Undo</Btn>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Btn onClick={doTrim}>Trim to selection</Btn><Btn onClick={doCut}>Cut</Btn><Btn onClick={doCopy}>Copy</Btn><Btn onClick={doPaste}>Paste</Btn>
+          <Btn onClick={doSplit}>Split at cursor</Btn><Btn onClick={doMerge}>Merge with next</Btn>
+          <Btn onClick={() => doFade('in')}>Fade in</Btn><Btn onClick={() => doFade('out')}>Fade out</Btn>
+          <span className="text-xs text-charcoalLight self-center ml-1">Speed:</span>
+          {[0.5, 0.75, 1.25, 1.5, 2].map(f => <Btn key={f} onClick={() => doSpeed(f)}>{f}×</Btn>)}
+        </div>
+        <p className="text-[11px] text-charcoalLight mt-2">Click a waveform to select its track and place the cursor. Drag to select a range. Speed also changes pitch.</p>
+      </div>
+
+      {/* Tracks */}
+      <div className="space-y-3 mb-5">
+        {!tracks.length && <div className="bg-warmWhite border-2 border-dashed border-sandDark rounded-2xl p-8 text-center text-charcoalLight text-sm">No tracks yet. Record something or import an audio file to begin.</div>}
+        {tracks.map(t => (
+          <div key={t.id} className={`bg-warmWhite border-2 rounded-2xl p-3 ${t.id === selId ? 'border-teal' : 'border-sandDark'}`}>
+            <div className="flex flex-wrap items-center gap-3 mb-2">
+              <span className="text-sm font-medium text-charcoal truncate max-w-[14rem]" dir="auto">{t.name}</span>
+              <span className="text-xs text-charcoalLight tabular-nums">{fmtClock(t.buffer.duration)}</span>
+              <div className="flex-1" />
+              <label className="flex items-center gap-1.5 text-xs text-charcoalLight">Vol
+                <input type="range" min="0" max="2" step="0.05" value={t.gain} onChange={(e) => updateTrack(t.id, x => ({ ...x, gain: parseFloat(e.target.value) }))} className="w-24 accent-teal" />
+                <span className="w-9 tabular-nums">{Math.round(t.gain * 100)}%</span>
+              </label>
+              <label className="flex items-center gap-1.5 text-xs text-charcoalLight">Start
+                <input type="number" min="0" step="0.1" value={Number(t.offset.toFixed(2))} onChange={(e) => updateTrack(t.id, x => ({ ...x, offset: Math.max(0, parseFloat(e.target.value) || 0) }))} className="w-16 border border-sandDark rounded px-1.5 py-1 text-xs bg-warmWhite" />s
+              </label>
+              <button onClick={() => updateTrack(t.id, x => ({ ...x, muted: !x.muted }))} className={`px-2.5 py-1 text-xs rounded-md border-2 ${t.muted ? 'bg-charcoal text-white border-charcoal' : 'border-sandDark text-charcoal hover:bg-sand'}`}>{t.muted ? 'Muted' : 'Mute'}</button>
+              <button onClick={() => doDelete(t.id)} className="p-1.5 hover:bg-sand rounded-md" title="Delete track" aria-label={`Delete ${t.name}`}><Icons.Trash2 s={16} /></button>
+            </div>
+            <WaveCanvas track={t} total={total} active={t.id === selId} playhead={playhead}
+              selection={t.id === selId ? selection : null}
+              onSelect={(sel) => { setSelId(t.id); setSelection(sel); }}
+              onCursor={(pos) => { if (!isPlaying) setPlayhead(pos); }} />
+          </div>
+        ))}
+      </div>
+
+      {/* Export */}
+      {tracks.length > 0 && (
+        <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-5 flex flex-wrap items-center gap-2">
+          <span className="text-sm font-semibold text-charcoal mr-2">Export mix</span>
+          {['wav', 'mp3', 'ogg', 'm4a', 'mp4'].map(f => <Btn key={f} disabled={exporting} onClick={() => exportAs(f, false)}>{f.toUpperCase()}</Btn>)}
+          <div className="flex-1" />
+          <Btn tone="primary" disabled={exporting} onClick={() => exportAs('wav', true)}>{exporting ? 'Working...' : 'Save to My Recordings'}</Btn>
+        </div>
+      )}
+    </div>
+  );
+};
+
+// ============================================
 // MY RECORDINGS (WORKING with API)
 // ============================================
 const MyRecordings = ({ recordings, onDelete, onRename, onToast }) => {
@@ -1347,6 +1829,7 @@ const App = () => {
     { id: 'tts', label: 'Text to Speech', icon: Icons.Type },
     { id: 'scan', label: 'Scan Text', icon: Icons.Camera },
      { id: 'assistant', label: 'Voice Assistant', icon: Icons.Mic },
+    { id: 'studio', label: 'Recording Studio', icon: Icons.Waveform },
     { id: 'recordings', label: 'My Recordings', icon: Icons.History },
     { id: 'settings', label: 'Settings', icon: Icons.Settings },
   ];
@@ -1354,6 +1837,7 @@ const App = () => {
   const renderContent = () => {
     switch (activeTab) {
       case 'assistant': return <VoiceAssistant onToast={showToast} />;
+      case 'studio': return <RecordingStudio onToast={showToast} onSave={addRecording} />;
       case 'scan': return <ScanText onToast={showToast} onSendToTTS={(t) => { setTtsDraft(t); setActiveTab('tts'); }} />;
       case 'tts': return <TextToSpeech key={ttsDraft} initialText={ttsDraft} onSave={addRecording} onToast={showToast} />;
       
