@@ -556,6 +556,17 @@ const TextToSpeech = ({ onSave, onToast, initialText = '' }) => {
   const [style, setStyle] = useState('normal');
   const [customStyle, setCustomStyle] = useState('');
   const textRef = useRef(null);
+  const emotionRef = useRef(null);
+  const [showEmotions, setShowEmotions] = useState(false);
+  const activeStyle = VOICE_STYLES.find(v => v.id === style) || VOICE_STYLES[0];
+  // Close the Emotions panel when clicking elsewhere or pressing Escape.
+  useEffect(() => {
+    if (!showEmotions) return;
+    const onDown = (e) => { if (emotionRef.current && !emotionRef.current.contains(e.target)) setShowEmotions(false); };
+    const onKey = (e) => { if (e.key === 'Escape') setShowEmotions(false); };
+    document.addEventListener('mousedown', onDown); document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
+  }, [showEmotions]);
   const [showDownloadMenu, setShowDownloadMenu] = useState(false);
   const [isConverting, setIsConverting] = useState(false);
   const maxChars = 5000;
@@ -686,22 +697,36 @@ const TextToSpeech = ({ onSave, onToast, initialText = '' }) => {
           <SearchableDropdown options={LANGUAGES} value={language} onChange={setLanguage} placeholder="Select language" label="Language" icon={Icons.Globe} />
           <SearchableDropdown options={voices.map(v => ({ ...v, code: v.id }))} value={voice} onChange={setVoice} placeholder="Select voice" label="Voice" icon={Icons.Volume2} />
         </div>
-        <div className="mb-5">
-          <label className="block text-[13px] font-semibold text-charcoal mb-1.5">Mood &amp; style</label>
-          <div className="flex flex-wrap gap-2">
-            {VOICE_STYLES.map(st => (
-              <button key={st.id} onClick={() => { setStyle(st.id); setCustomStyle(''); }} className={`px-3 py-1.5 rounded-full text-sm border-2 transition-colors ${style === st.id && !customStyle ? 'bg-teal text-white border-teal' : 'border-sandDark text-charcoal hover:bg-sand'}`}>{st.emoji} {st.label}</button>
-            ))}
-          </div>
-          <input value={customStyle} onChange={(e) => setCustomStyle(e.target.value.slice(0, 120))} placeholder="Or describe your own style, e.g. a grumpy pirate" className="mt-2 w-full max-w-md px-3 py-2 border-2 border-sandDark rounded-xl text-sm outline-none focus:border-teal bg-warmWhite" />
-        </div>
-        <div className="mb-5">
-          <label className="block text-[13px] font-semibold text-charcoal mb-1.5">Add a sound effect at the cursor</label>
-          <div className="flex flex-wrap gap-2">
-            {[['😂 Laugh', '<laugh>'], ['😮‍💨 Sigh', '<sigh>'], ['⏸ Short pause', '<short pause>'], ['⏸ Long pause', '<long pause>']].map(([label, tag]) => (
-              <button key={tag} onClick={() => insertTag(tag)} className="px-3 py-1.5 rounded-lg text-xs border-2 border-sandDark text-charcoal hover:bg-sand">{label}</button>
-            ))}
-          </div>
+        <div className="mb-5 relative" ref={emotionRef}>
+          <button onClick={() => setShowEmotions(o => !o)} aria-expanded={showEmotions} className={`inline-flex items-center gap-2 pl-4 pr-3 py-2.5 rounded-xl border-2 text-sm font-medium transition-colors ${showEmotions ? 'border-teal text-teal bg-teal/5' : 'border-sandDark text-charcoal hover:bg-sand'}`}>
+            {activeStyle.id !== 'normal' && !customStyle && <span className="text-base leading-none">{activeStyle.emoji}</span>}
+            Emotions
+            <Icons.ChevronLeft s={16} c={`transition-transform -rotate-90 ${showEmotions ? 'rotate-90' : ''}`} />
+          </button>
+          {showEmotions && (
+            <div className="absolute left-0 right-0 sm:right-auto sm:w-[34rem] top-full mt-2 z-30 bg-warmWhite border-2 border-sandDark rounded-2xl shadow-xl p-4 animate-fadeIn">
+              <div className="text-[11px] font-semibold text-charcoalLight uppercase tracking-wider mb-2">Mood</div>
+              <div className="grid grid-cols-4 gap-2 mb-4">
+                {VOICE_STYLES.map(st => {
+                  const on = style === st.id && !customStyle;
+                  return (
+                    <button key={st.id} onClick={() => { setStyle(st.id); setCustomStyle(''); setShowEmotions(false); }} className={`flex flex-col items-center gap-1 py-2.5 px-1 rounded-xl border-2 text-xs font-medium transition-all ${on ? 'bg-teal text-white border-teal shadow-sm' : 'border-transparent bg-sand/60 text-charcoal hover:border-teal/40 hover:bg-sand'}`}>
+                      <span className="text-xl leading-none">{st.emoji}</span>
+                      <span className="truncate max-w-full">{st.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="text-[11px] font-semibold text-charcoalLight uppercase tracking-wider mb-2">Your own style</div>
+              <input value={customStyle} onChange={(e) => setCustomStyle(e.target.value.slice(0, 120))} placeholder="e.g. a grumpy pirate telling a secret" className="w-full px-3 py-2 mb-4 border-2 border-sandDark rounded-xl text-sm outline-none focus:border-teal bg-warmWhite" />
+              <div className="text-[11px] font-semibold text-charcoalLight uppercase tracking-wider mb-2">Sound effects <span className="normal-case font-normal tracking-normal">(added where your cursor is)</span></div>
+              <div className="flex flex-wrap gap-2">
+                {[['😂', 'Laugh', '<laugh>'], ['😮\u200d💨', 'Sigh', '<sigh>'], ['⏸', 'Short pause', '<short pause>'], ['⏸', 'Long pause', '<long pause>']].map(([emoji, label, tag]) => (
+                  <button key={tag} onClick={() => insertTag(tag)} className="px-3 py-1.5 rounded-lg text-xs font-medium bg-sand/60 text-charcoal hover:bg-sand border-2 border-transparent hover:border-teal/40 transition-all">{emoji} {label}</button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
         <div className="mb-6">
           <label className="block text-[13px] font-semibold text-charcoal mb-1.5">Speed</label>
