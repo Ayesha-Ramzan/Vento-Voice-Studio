@@ -119,22 +119,25 @@ const LANGUAGES = [
   { code: 'it', name: 'Italian', flag: '🇮🇹' }, { code: 'tr', name: 'Turkish', flag: '🇹🇷' },
 ];
 
-const VOICES = {
-  en: [{ id: 'en-m-1', name: 'James', gender: 'Male' }, { id: 'en-f-1', name: 'Sarah', gender: 'Female' }, { id: 'en-n-1', name: 'Alex', gender: 'Neutral' }],
-  ur: [{ id: 'ur-m-1', name: 'Ahmed', gender: 'Male' }, { id: 'ur-f-1', name: 'Ayesha', gender: 'Female' }],
-  ar: [{ id: 'ar-m-1', name: 'Omar', gender: 'Male' }, { id: 'ar-f-1', name: 'Layla', gender: 'Female' }],
-  hi: [{ id: 'hi-m-1', name: 'Raj', gender: 'Male' }, { id: 'hi-f-1', name: 'Priya', gender: 'Female' }],
-  es: [{ id: 'es-m-1', name: 'Carlos', gender: 'Male' }, { id: 'es-f-1', name: 'Maria', gender: 'Female' }],
-  fr: [{ id: 'fr-m-1', name: 'Pierre', gender: 'Male' }, { id: 'fr-f-1', name: 'Sophie', gender: 'Female' }],
-  de: [{ id: 'de-m-1', name: 'Hans', gender: 'Male' }, { id: 'de-f-1', name: 'Anna', gender: 'Female' }],
-  zh: [{ id: 'zh-m-1', name: 'Li Wei', gender: 'Male' }, { id: 'zh-f-1', name: 'Mei', gender: 'Female' }],
-  ja: [{ id: 'ja-m-1', name: 'Takeshi', gender: 'Male' }, { id: 'ja-f-1', name: 'Yuki', gender: 'Female' }],
-  ko: [{ id: 'ko-m-1', name: 'Minho', gender: 'Male' }, { id: 'ko-f-1', name: 'Jiyeon', gender: 'Female' }],
-  pt: [{ id: 'pt-m-1', name: 'João', gender: 'Male' }, { id: 'pt-f-1', name: 'Ana', gender: 'Female' }],
-  ru: [{ id: 'ru-m-1', name: 'Dmitri', gender: 'Male' }, { id: 'ru-f-1', name: 'Natasha', gender: 'Female' }],
-  it: [{ id: 'it-m-1', name: 'Marco', gender: 'Male' }, { id: 'it-f-1', name: 'Giulia', gender: 'Female' }],
-  tr: [{ id: 'tr-m-1', name: 'Mehmet', gender: 'Male' }, { id: 'tr-f-1', name: 'Ayşe', gender: 'Female' }],
-};
+// Same four Gemini voices work for every language (language is auto-detected from the text).
+const GEMINI_VOICES = [
+  { id: 'Kore', name: 'Kore (Female)', gender: 'Female' },
+  { id: 'Aoede', name: 'Aoede (Female)', gender: 'Female' },
+  { id: 'Charon', name: 'Charon (Male)', gender: 'Male' },
+  { id: 'Puck', name: 'Puck (Male)', gender: 'Male' },
+];
+// Emotion / style presets sent to the server. The labels are what people see.
+const VOICE_STYLES = [
+  { id: 'normal', label: 'Normal', emoji: '🙂' }, { id: 'happy', label: 'Happy', emoji: '😄' },
+  { id: 'excited', label: 'Excited', emoji: '🤩' }, { id: 'laughing', label: 'Laughing', emoji: '😂' },
+  { id: 'crying', label: 'Crying', emoji: '😭' }, { id: 'sad', label: 'Sad', emoji: '😢' },
+  { id: 'angry', label: 'Angry', emoji: '😠' }, { id: 'scared', label: 'Scared', emoji: '😱' },
+  { id: 'whisper', label: 'Whisper', emoji: '🤫' }, { id: 'sleepy', label: 'Sleepy', emoji: '😴' },
+  { id: 'funny', label: 'Funny', emoji: '🤪' }, { id: 'dramatic', label: 'Dramatic', emoji: '🎬' },
+  { id: 'news', label: 'News anchor', emoji: '📰' }, { id: 'story', label: 'Storyteller', emoji: '📖' },
+  { id: 'romantic', label: 'Romantic', emoji: '💞' }, { id: 'robot', label: 'Robot', emoji: '🤖' },
+];
+const VOICES = Object.fromEntries(["en", "ur", "ar", "hi", "es", "fr", "de", "zh", "ja", "ko", "pt", "ru", "it", "tr"].map(c => [c, GEMINI_VOICES]));
 
 const ACCENTS = [
   { code: 'en-us', name: 'English (US)', language: 'en' }, { code: 'en-uk', name: 'English (UK)', language: 'en' },
@@ -469,11 +472,11 @@ const AudioPlayer = ({ audioUrl, text, language, onEnded, compact }) => {
     if (isPlaying) {
       stopSpeech();
     } else {
-      if (text) {
-        speakText();
-      } else if (audioRef.current) {
+      if (audioUrl && audioRef.current) {
         audioRef.current.play();
         setIsPlaying(true);
+      } else if (text) {
+        speakText();
       }
     }
   };
@@ -500,7 +503,7 @@ const AudioPlayer = ({ audioUrl, text, language, onEnded, compact }) => {
     const x = e.clientX - rect.left;
     const pct = x / rect.width;
     setProgress(pct * 100);
-    if (audioRef.current && !text) {
+    if (audioRef.current && audioUrl) {
       audioRef.current.currentTime = pct * audioRef.current.duration;
     }
   };
@@ -540,33 +543,34 @@ const AudioPlayer = ({ audioUrl, text, language, onEnded, compact }) => {
 };
 
 // ============================================
-// TEXT TO SPEECH (WORKING with Web Speech API)
+// TEXT TO SPEECH (server-side Gemini voices)
 // ============================================
-const TextToSpeech = ({ onSave, onToast }) => {
-  const [text, setText] = useState('');
+const TextToSpeech = ({ onSave, onToast, initialText = '' }) => {
+  const [text, setText] = useState(initialText.slice(0, 5000));
   const [language, setLanguage] = useState('en');
   const [voice, setVoice] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
   const [generatedAudio, setGeneratedAudio] = useState(null);
-  const [isSpeaking, setIsSpeaking] = useState(false);
-  const [systemVoices, setSystemVoices] = useState([]);
+  const [audioBlob, setAudioBlob] = useState(null);
+  const [speed, setSpeed] = useState('normal');
+  const [style, setStyle] = useState('normal');
+  const [customStyle, setCustomStyle] = useState('');
+  const textRef = useRef(null);
+  const emotionRef = useRef(null);
+  const [showEmotions, setShowEmotions] = useState(false);
+  const activeStyle = VOICE_STYLES.find(v => v.id === style) || VOICE_STYLES[0];
+  // Close the Emotions panel when clicking elsewhere or pressing Escape.
+  useEffect(() => {
+    if (!showEmotions) return;
+    const onDown = (e) => { if (emotionRef.current && !emotionRef.current.contains(e.target)) setShowEmotions(false); };
+    const onKey = (e) => { if (e.key === 'Escape') setShowEmotions(false); };
+    document.addEventListener('mousedown', onDown); document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
+  }, [showEmotions]);
+  const [showDownloadMenu, setShowDownloadMenu] = useState(false);
+  const [isConverting, setIsConverting] = useState(false);
   const maxChars = 5000;
   const voices = VOICES[language] || [];
-
-  // Load system voices when they become available
-  useEffect(() => {
-    const loadVoices = () => {
-      const voices = window.speechSynthesis.getVoices();
-      setSystemVoices(voices);
-    };
-
-    loadVoices();
-    window.speechSynthesis.onvoiceschanged = loadVoices;
-    
-    return () => {
-      window.speechSynthesis.onvoiceschanged = null;
-    };
-  }, []);
 
   useEffect(() => {
     if (voices.length > 0) {
@@ -579,149 +583,99 @@ const TextToSpeech = ({ onSave, onToast }) => {
     }
   }, [language, voices]);
 
-  // Restart speech synthesis immediately when language or voice options are changed
-  useEffect(() => {
-    if (isSpeaking && text.trim()) {
-      speakText();
-    }
-  }, [language, voice]);
-
   const handleTextChange = (e) => { 
     const val = e.target.value; 
     if (val.length <= maxChars) setText(val); 
     else onToast('Character limit reached (5000 max)', 'warning'); 
   };
 
-  // REAL TTS using Web Speech API
-  const speakText = () => {
-    if (!text.trim()) { onToast('Please enter some text first', 'error'); return; }
-    if (!window.speechSynthesis) { onToast('Speech synthesis not supported in this browser', 'error'); return; }
-
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-
-    // Better language to locale map with proper accents
-    const langToLocaleMap = {
-      en: 'en-US',
-      ur: 'ur-PK',
-      ar: 'ar-SA',
-      hi: 'hi-IN',
-      es: 'es-ES',
-      fr: 'fr-FR',
-      de: 'de-DE',
-      zh: 'zh-CN',
-      ja: 'ja-JP',
-      ko: 'ko-KR',
-      pt: 'pt-PT',
-      ru: 'ru-RU',
-      it: 'it-IT',
-      tr: 'tr-TR'
-    };
-    utterance.lang = langToLocaleMap[language] || 'en-US';
-    utterance.rate = 1;
-    utterance.pitch = 1;
-
-    // Try to set voice gender with proper accent matching
+  const saveLocalRecording = (audioUrl) => {
     const selectedVoice = voices.find(v => v.id === voice);
-    if (selectedVoice && systemVoices.length > 0) {
-      const genderFilter = selectedVoice.gender.toLowerCase();
-      const targetLang = utterance.lang.toLowerCase();
-      
-      // First try exact locale match
-      let matchingVoices = systemVoices.filter(v => v.lang.toLowerCase() === targetLang);
-      
-      // If no exact match, try language prefix
-      if (matchingVoices.length === 0) {
-        const langPrefix = targetLang.split('-')[0];
-        matchingVoices = systemVoices.filter(v => v.lang.toLowerCase().startsWith(langPrefix));
-      }
-      
-      // If still nothing, use all voices
-      if (matchingVoices.length === 0) {
-        matchingVoices = [...systemVoices];
-      }
-
-      let finalVoice = null;
-      if (genderFilter === 'female') {
-        finalVoice = matchingVoices.find(v => isSystemVoiceFemale(v.name));
-        if (!finalVoice) finalVoice = matchingVoices[0];
-      } else if (genderFilter === 'male') {
-        finalVoice = matchingVoices.find(v => isSystemVoiceMale(v.name));
-        if (!finalVoice) finalVoice = matchingVoices[0];
-      } else {
-        finalVoice = matchingVoices[0];
-      }
-      
-      if (finalVoice) utterance.voice = finalVoice;
-    }
-
-    utterance.onstart = () => setIsSpeaking(true);
-    utterance.onend = () => { setIsSpeaking(false); onToast('Speech finished', 'info'); };
-    utterance.onerror = (e) => { setIsSpeaking(false); console.error('Speech error:', e); };
-
-    window.speechSynthesis.speak(utterance);
-    setGeneratedAudio('speech-active');
-    onToast('Speaking...', 'info');
+    const selectedLang = LANGUAGES.find(l => l.code === language);
+    onSave({
+      id: Date.now(),
+      title: text.slice(0, 50) + (text.length > 50 ? '...' : ''),
+      text,
+      date: new Date().toISOString(),
+      feature: 'Text to Speech',
+      language: selectedLang?.name || language,
+      voice: selectedVoice?.name || 'Default',
+      duration: `${Math.floor(text.length / 900)}:${Math.floor((text.length % 900) / 15).toString().padStart(2, '0')}`,
+      audioUrl,
+      thumbnail: 'wave',
+    });
   };
 
-  const stopSpeech = () => {
-    if (window.speechSynthesis) window.speechSynthesis.cancel();
-    setIsSpeaking(false);
+  // Sound effects the voice model performs instead of reading them out.
+  const insertTag = (tag) => {
+    const el = textRef.current;
+    const at = el ? el.selectionStart : text.length;
+    const next = (text.slice(0, at) + tag + ' ' + text.slice(el ? el.selectionEnd : at)).slice(0, maxChars);
+    setText(next);
+    setTimeout(() => { if (el) { el.focus(); el.setSelectionRange(at + tag.length + 1, at + tag.length + 1); } }, 0);
   };
 
+  // Generates real audio on the server. Nothing plays automatically.
   const generateAndSave = async () => {
     if (!text.trim()) { onToast('Please enter some text first', 'error'); return; }
     setIsGenerating(true);
+    setShowDownloadMenu(false);
 
     try {
-      // Call backend API
-      const selectedVoice = voices.find(v => v.id === voice);
-      const response = await api.post('/api/tts/generate', {
-        text,
-        language,
-        voice,
-        voiceName: selectedVoice?.name || 'Default'
+      const res = await fetch(`${API_BASE}/api/tts/synthesize`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, voice, speed, style, customStyle })
       });
-
-      if (response.success) {
-        onSave(response.recording);
-        setGeneratedAudio('speech-active');
-        onToast('Audio generated and saved!', 'success');
-
-        // Also speak it
-        speakText();
-      } else {
-        onToast(response.error || 'Generation failed', 'error');
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw Object.assign(new Error(err.error || 'Generation failed'), { code: err.code });
       }
+      const blob = await res.blob();
+      if (generatedAudio) URL.revokeObjectURL(generatedAudio);
+      const url = URL.createObjectURL(blob);
+      setAudioBlob(blob);
+      setGeneratedAudio(url);
+      saveLocalRecording(url);
+      onToast('Voice generated! Press play or download it.', 'success');
     } catch (err) {
       console.error(err);
-      // Fallback: save locally
-      const selectedVoice = voices.find(v => v.id === voice);
-      const selectedLang = LANGUAGES.find(l => l.code === language);
-      const recording = {
-        id: Date.now(),
-        title: text.slice(0, 50) + (text.length > 50 ? '...' : ''),
-        text,
-        date: new Date().toISOString(),
-        feature: 'Text to Speech',
-        language: selectedLang?.name || language,
-        voice: selectedVoice?.name || 'Default',
-        duration: `${Math.floor(text.length / 900)}:${Math.floor((text.length % 900) / 15).toString().padStart(2, '0')}`,
-        audioUrl: null,
-        thumbnail: 'wave',
-      };
-      onSave(recording);
-      onToast('Saved locally (backend unavailable)', 'warning');
-      speakText();
+      if (err.code === 'NO_API_KEY') {
+        onToast('Server has no GEMINI_API_KEY set. See README.', 'error');
+      } else {
+        onToast(err.message || 'Generation failed', 'error');
+      }
     }
 
     setIsGenerating(false);
   };
 
-  const [showOCR, setShowOCR] = useState(false);
-
-  const handleOCRScan = (scannedText) => {
-    setText(prev => prev ? prev + ' ' + scannedText : scannedText);
+  const downloadAs = async (format) => {
+    if (!audioBlob) return;
+    setShowDownloadMenu(false);
+    try {
+      let out = audioBlob;
+      if (format !== 'wav') {
+        setIsConverting(true);
+        const res = await fetch(`${API_BASE}/api/convert?format=${format}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'audio/wav' },
+          body: audioBlob
+        });
+        if (!res.ok) throw new Error('Conversion failed');
+        out = await res.blob();
+      }
+      const url = URL.createObjectURL(out);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `vento-voice.${format}`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      onToast(`Downloaded ${format.toUpperCase()}`, 'success');
+    } catch (err) {
+      onToast(err.message || 'Download failed', 'error');
+    }
+    setIsConverting(false);
   };
 
   return (
@@ -733,7 +687,7 @@ const TextToSpeech = ({ onSave, onToast }) => {
       <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-6 mb-6">
         <div className="mb-4">
           <label className="block text-[13px] font-semibold text-charcoal mb-1.5">Your Text</label>
-          <textarea value={text} onChange={handleTextChange} placeholder="Enter your text here..." className="w-full h-48 p-4 border-2 border-sandDark rounded-xl text-sm resize-none outline-none focus:border-teal transition-colors bg-sand/30" />
+          <textarea ref={textRef} value={text} onChange={handleTextChange} placeholder="Enter your text here..." className="w-full h-48 p-4 border-2 border-sandDark rounded-xl text-sm resize-none outline-none focus:border-teal transition-colors bg-sand/30" />
           <div className="flex justify-between mt-2 text-xs">
             <span className={`font-medium ${text.length >= maxChars ? 'text-red-500' : 'text-charcoalLight'}`}>{text.length} / {maxChars} characters</span>
             {text.length >= maxChars && <span className="text-red-500 font-medium">Limit reached</span>}
@@ -743,381 +697,1490 @@ const TextToSpeech = ({ onSave, onToast }) => {
           <SearchableDropdown options={LANGUAGES} value={language} onChange={setLanguage} placeholder="Select language" label="Language" icon={Icons.Globe} />
           <SearchableDropdown options={voices.map(v => ({ ...v, code: v.id }))} value={voice} onChange={setVoice} placeholder="Select voice" label="Voice" icon={Icons.Volume2} />
         </div>
+        <div className="mb-5 relative" ref={emotionRef}>
+          <button onClick={() => setShowEmotions(o => !o)} aria-expanded={showEmotions} className={`inline-flex items-center gap-2 pl-4 pr-3 py-2.5 rounded-xl border-2 text-sm font-medium transition-colors ${showEmotions ? 'border-teal text-teal bg-teal/5' : 'border-sandDark text-charcoal hover:bg-sand'}`}>
+            {activeStyle.id !== 'normal' && !customStyle && <span className="text-base leading-none">{activeStyle.emoji}</span>}
+            Emotions
+            <Icons.ChevronLeft s={16} c={`transition-transform -rotate-90 ${showEmotions ? 'rotate-90' : ''}`} />
+          </button>
+          {showEmotions && (
+            <div className="absolute left-0 right-0 sm:right-auto sm:w-[34rem] top-full mt-2 z-30 bg-warmWhite border-2 border-sandDark rounded-2xl shadow-xl p-4 animate-fadeIn">
+              <div className="text-[11px] font-semibold text-charcoalLight uppercase tracking-wider mb-2">Mood</div>
+              <div className="grid grid-cols-4 gap-2 mb-4">
+                {VOICE_STYLES.map(st => {
+                  const on = style === st.id && !customStyle;
+                  return (
+                    <button key={st.id} onClick={() => { setStyle(st.id); setCustomStyle(''); setShowEmotions(false); }} className={`flex flex-col items-center gap-1 py-2.5 px-1 rounded-xl border-2 text-xs font-medium transition-all ${on ? 'bg-teal text-white border-teal shadow-sm' : 'border-transparent bg-sand/60 text-charcoal hover:border-teal/40 hover:bg-sand'}`}>
+                      <span className="text-xl leading-none">{st.emoji}</span>
+                      <span className="truncate max-w-full">{st.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="text-[11px] font-semibold text-charcoalLight uppercase tracking-wider mb-2">Your own style</div>
+              <input value={customStyle} onChange={(e) => setCustomStyle(e.target.value.slice(0, 120))} placeholder="e.g. a grumpy pirate telling a secret" className="w-full px-3 py-2 mb-4 border-2 border-sandDark rounded-xl text-sm outline-none focus:border-teal bg-warmWhite" />
+              <div className="text-[11px] font-semibold text-charcoalLight uppercase tracking-wider mb-2">Sound effects <span className="normal-case font-normal tracking-normal">(added where your cursor is)</span></div>
+              <div className="flex flex-wrap gap-2">
+                {[['😂', 'Laugh', '<laugh>'], ['😮\u200d💨', 'Sigh', '<sigh>'], ['⏸', 'Short pause', '<short pause>'], ['⏸', 'Long pause', '<long pause>']].map(([emoji, label, tag]) => (
+                  <button key={tag} onClick={() => insertTag(tag)} className="px-3 py-1.5 rounded-lg text-xs font-medium bg-sand/60 text-charcoal hover:bg-sand border-2 border-transparent hover:border-teal/40 transition-all">{emoji} {label}</button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+        <div className="mb-6">
+          <label className="block text-[13px] font-semibold text-charcoal mb-1.5">Speed</label>
+          <div className="inline-flex border-2 border-sandDark rounded-xl overflow-hidden">
+            {[['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']].map(([val, label]) => (
+              <button key={val} onClick={() => setSpeed(val)} className={`px-4 py-2 text-sm font-medium transition-colors ${speed === val ? 'bg-teal text-white' : 'text-charcoal hover:bg-sand'}`}>{label}</button>
+            ))}
+          </div>
+        </div>
         <div className="flex flex-wrap gap-3">
           <button onClick={generateAndSave} disabled={isGenerating} className="flex items-center gap-2 px-6 py-3 bg-teal hover:bg-tealDark text-white rounded-xl font-medium text-sm transition-colors disabled:opacity-50">
             {isGenerating ? <><Icons.Loader s={18} /> Generating...</> : <><Icons.Sparkles s={18} /> Generate & Save</>}
-          </button>
-          <button onClick={() => setShowOCR(true)} className="flex items-center gap-2 px-6 py-3 bg-lavender hover:bg-lavenderLight text-charcoal rounded-xl font-medium text-sm transition-colors"><Icons.Camera s={18} /> Scan Text</button>
-          <button onClick={isSpeaking ? stopSpeech : speakText} className={`flex items-center gap-2 px-6 py-3 rounded-xl font-medium text-sm transition-colors ${isSpeaking ? 'bg-red-500 hover:bg-red-600 text-white' : 'bg-accent hover:bg-accent/90 text-white'}`}>
-            {isSpeaking ? <><Icons.Square s={18} /> Stop</> : <><Icons.Play s={18} /> Preview</>}
           </button>
         </div>
       </div>
       {generatedAudio && (
         <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-6 animate-fadeIn">
-          <h3 className="text-sm font-semibold text-charcoal mb-3">Preview</h3>
-          <AudioPlayer text={text} language={language} />
-          <div className="mt-4 flex gap-3">
-            <button onClick={() => { 
-              const blob = new Blob([text], { type: 'text/plain' }); 
-              const url = URL.createObjectURL(blob); 
-              const a = document.createElement('a'); 
-              a.href = url; 
-              a.download = 'vento-tts.txt'; 
-              a.click(); 
-            }} className="flex items-center gap-2 px-4 py-2.5 border-2 border-teal text-teal hover:bg-teal hover:text-white rounded-xl text-sm font-medium transition-colors">
-              <Icons.Download s={16} /> Download Text
+          <h3 className="text-sm font-semibold text-charcoal mb-3">Your voice</h3>
+          <AudioPlayer audioUrl={generatedAudio} text={text} language={language} />
+          <div className="mt-4 relative inline-block">
+            <button onClick={() => setShowDownloadMenu(o => !o)} disabled={isConverting} className="flex items-center gap-2 px-4 py-2.5 border-2 border-teal text-teal hover:bg-teal hover:text-white rounded-xl text-sm font-medium transition-colors disabled:opacity-50">
+              {isConverting ? <><Icons.Loader s={16} /> Converting...</> : <><Icons.Download s={16} /> Download</>}
             </button>
+            {showDownloadMenu && (
+              <div className="absolute left-0 top-full mt-2 z-20 bg-warmWhite border-2 border-sandDark rounded-xl shadow-lg overflow-hidden min-w-[160px]">
+                {[['mp3', 'MP3 (audio)'], ['wav', 'WAV (lossless)'], ['ogg', 'OGG'], ['m4a', 'M4A (AAC)'], ['mp4', 'MP4 (video)']].map(([fmt, label]) => (
+                  <button key={fmt} onClick={() => downloadAs(fmt)} className="block w-full text-left px-4 py-2.5 text-sm text-charcoal hover:bg-sand transition-colors">{label}</button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
-      {showOCR && <CameraOCR onScan={handleOCRScan} onClose={() => setShowOCR(false)} onToast={onToast} selectedLanguage={language} />}
     </div>
   );
 };
 
 // ============================================
-// CAMERA OCR
+// SCAN TEXT (camera, pasted screenshots, uploaded images)
 // ============================================
-const CameraOCR = ({ onScan, onClose, onToast, selectedLanguage }) => {
-  const videoRef = React.useRef(null);
-  const canvasRef = React.useRef(null);
-  const streamRef = React.useRef(null);
-  const [isScanning, setIsScanning] = React.useState(false);
+const OCR_LANGS = {
+  en: 'eng', ur: 'urd', ar: 'ara', hi: 'hin', es: 'spa', fr: 'fra', de: 'deu',
+  zh: 'chi_sim', ja: 'jpn', ko: 'kor', pt: 'por', ru: 'rus', it: 'ita', tr: 'tur'
+};
 
-  // Map language codes to Tesseract language codes
-  const tesseractLangMap = {
-    'en': 'eng',
-    'ur': 'urd',
-    'ar': 'ara',
-    'hi': 'hin',
-    'es': 'spa',
-    'fr': 'fra',
-    'de': 'deu',
-    'zh': 'chi_sim',
-    'ja': 'jpn',
-    'ko': 'kor',
-    'pt': 'por',
-    'ru': 'rus',
-    'it': 'ita',
-    'tr': 'tur'
+// Grayscale + contrast stretch + upscale small images; this noticeably helps Tesseract on screenshots and photos.
+const prepareForOCR = (img) => {
+  const scale = Math.max(1, Math.min(3, 1600 / Math.max(img.width, img.height)));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(img.width * scale);
+  canvas.height = Math.round(img.height * scale);
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const px = data.data;
+  let min = 255, max = 0;
+  for (let i = 0; i < px.length; i += 4) {
+    const g = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+    px[i] = px[i + 1] = px[i + 2] = g;
+    if (g < min) min = g;
+    if (g > max) max = g;
+  }
+  const range = Math.max(1, max - min);
+  for (let i = 0; i < px.length; i += 4) {
+    const v = ((px[i] - min) / range) * 255;
+    px[i] = px[i + 1] = px[i + 2] = v;
+  }
+  ctx.putImageData(data, 0, 0);
+  return canvas;
+};
+
+const ScanText = ({ onToast, onSendToTTS }) => {
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+  const fileRef = useRef(null);
+  const [language, setLanguage] = useState('en');
+  const [cameraOn, setCameraOn] = useState(false);
+  const [image, setImage] = useState(null);
+  const [text, setText] = useState('');
+  const [progress, setProgress] = useState(0);
+  const [status, setStatus] = useState('idle'); // idle | scanning | done
+  const [dragOver, setDragOver] = useState(false);
+
+  const stopCamera = () => {
+    if (streamRef.current) streamRef.current.getTracks().forEach(t => t.stop());
+    streamRef.current = null;
+    setCameraOn(false);
+  };
+  useEffect(() => stopCamera, []);
+
+  const startCamera = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      streamRef.current = stream;
+      setCameraOn(true);
+      setImage(null);
+      setText('');
+      setStatus('idle');
+      // The <video> element only exists after cameraOn renders.
+      setTimeout(() => { if (videoRef.current) videoRef.current.srcObject = stream; }, 0);
+    } catch (err) {
+      onToast('Camera access denied or unavailable', 'error');
+    }
   };
 
-  React.useEffect(() => {
-    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
-      .then(s => {
-        streamRef.current = s;
-        if (videoRef.current) videoRef.current.srcObject = s;
-      })
-      .catch(err => {
-        onToast('Camera access denied or unavailable', 'error');
-        onClose();
+  const runOCR = async (dataUrl) => {
+    setImage(dataUrl);
+    setText('');
+    setProgress(0);
+    setStatus('scanning');
+    try {
+      const img = new Image();
+      await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = reject; img.src = dataUrl; });
+      const canvas = prepareForOCR(img);
+      const result = await window.Tesseract.recognize(canvas, OCR_LANGS[language] || 'eng', {
+        logger: m => { if (m.status === 'recognizing text') setProgress(Math.round(m.progress * 100)); }
       });
-    return () => {
-      if (streamRef.current) streamRef.current.getTracks().forEach(t => t.stop());
-    };
-  }, []);
+      const found = result.data.text.trim();
+      setText(found);
+      setStatus('done');
+      if (!found) onToast('No text found in this image', 'warning');
+    } catch (err) {
+      console.error('OCR Error:', err);
+      onToast('Could not read this image', 'error');
+      setStatus('idle');
+    }
+  };
 
-  const handleScan = async () => {
-    if (!videoRef.current || !canvasRef.current) return;
-    setIsScanning(true);
+  const capture = () => {
     const video = videoRef.current;
-    const canvas = canvasRef.current;
+    if (!video || !video.videoWidth) { onToast('Camera is still starting, try again', 'warning'); return; }
+    const canvas = document.createElement('canvas');
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    try {
-      const langCode = tesseractLangMap[selectedLanguage] || 'eng';
-      const result = await window.Tesseract.recognize(canvas.toDataURL('image/png'), langCode);
-      if (result.data.text.trim()) {
-        onScan(result.data.text);
-        onClose();
-      } else {
-        onToast('No text found. Try again.', 'warning');
-      }
-    } catch (err) {
-      onToast('Error scanning text', 'error');
-      console.error('OCR Error:', err);
-    }
-    setIsScanning(false);
+    canvas.getContext('2d').drawImage(video, 0, 0);
+    const dataUrl = canvas.toDataURL('image/png');
+    stopCamera();
+    runOCR(dataUrl);
   };
 
-  return (
-    <div className="fixed inset-0 bg-black/60 z-[200] flex items-center justify-center p-4">
-      <div className="bg-warmWhite rounded-2xl p-6 max-w-lg w-full shadow-2xl">
-        <div className="flex justify-between items-center mb-4">
-          <h3 className="text-xl font-display font-bold text-charcoal">Scan Text from Camera</h3>
-          <button onClick={onClose} className="p-2 hover:bg-sand rounded-lg"><Icons.X s={20} /></button>
-        </div>
-        <p className="text-xs text-charcoalLight mb-3">Point your camera at text and tap Capture.</p>
-        <div className="relative rounded-xl overflow-hidden bg-black aspect-video mb-4">
-          <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
-          <canvas ref={canvasRef} className="hidden" />
-          {isScanning && (
-            <div className="absolute inset-0 bg-teal/20 flex flex-col items-center justify-center gap-2">
-              <Icons.Loader s={32} c="text-white" />
-              <p className="text-white font-medium text-sm">Scanning for text...</p>
-            </div>
-          )}
-        </div>
-        <button onClick={handleScan} disabled={isScanning} className="w-full py-3 bg-teal hover:bg-tealDark disabled:opacity-50 text-white rounded-xl font-medium transition-colors flex items-center justify-center gap-2">
-          <Icons.Camera s={18} /> {isScanning ? 'Scanning...' : 'Capture & Scan'}
-        </button>
-      </div>
-    </div>
-  );
-};
+  const loadFile = (file) => {
+    if (!file || !file.type.startsWith('image/')) { onToast('Please choose an image file', 'error'); return; }
+    stopCamera();
+    const reader = new FileReader();
+    reader.onload = () => runOCR(reader.result);
+    reader.readAsDataURL(file);
+  };
 
-// ============================================
-// VOICE ASSISTANT (like Jarvis)
-// ============================================
-const VoiceAssistant = ({ onToast }) => {
-  const [isListening, setIsListening] = useState(false);
-  const [transcript, setTranscript] = useState('');
-  const [answer, setAnswer] = useState('');
-  const [isSpeaking, setIsSpeaking] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
-  const [systemVoices, setSystemVoices] = useState([]);
-  const recognitionRef = useRef(null);
-
-  // Load system voices
+  // Ctrl+V of a screenshot anywhere on this page
   useEffect(() => {
-    const loadVoices = () => {
-      const voices = window.speechSynthesis.getVoices();
-      setSystemVoices(voices);
+    const onPaste = (e) => {
+      const item = Array.from(e.clipboardData?.items || []).find(i => i.type.startsWith('image/'));
+      if (item) { e.preventDefault(); loadFile(item.getAsFile()); }
     };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [language]);
 
-    loadVoices();
-    window.speechSynthesis.onvoiceschanged = loadVoices;
-    
-    return () => {
-      window.speechSynthesis.onvoiceschanged = null;
-    };
-  }, []);
-
-  // Initialize speech recognition
-  useEffect(() => {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      onToast('Speech Recognition not supported in this browser!', 'error');
-      return;
-    }
-
-    const recognition = new SpeechRecognition();
-    recognition.continuous = false;
-    recognition.interimResults = true;
-    recognition.lang = 'en-US';
-
-    recognition.onstart = () => {
-      setIsListening(true);
-      setTranscript('');
-    };
-
-    recognition.onresult = (event) => {
-      let finalTranscript = '';
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        if (event.results[i].isFinal) {
-          finalTranscript += event.results[i][0].transcript;
-        }
-      }
-      setTranscript(finalTranscript);
-    };
-
-    recognition.onend = () => {
-      setIsListening(false);
-    };
-
-    recognition.onerror = (event) => {
-      console.error('Speech recognition error:', event.error);
-      onToast(`Speech recognition error: ${event.error}`, 'error');
-      setIsListening(false);
-    };
-
-    recognitionRef.current = recognition;
-  }, [onToast]);
-
-  // Get answer from API
-  const getAnswerFromAPI = async (question) => {
-    setIsLoading(true);
-    try {
-      const response = await api.post('/api/llm/chat', { question });
-      if (response.success) {
-        return response.answer;
-      }
-    } catch (err) {
-      console.error('API Error:', err);
-    } finally {
-      setIsLoading(false);
-    }
-
-    // Fallback if API fails
-    const q = question.toLowerCase().trim();
-    if (q.includes('hello') || q.includes('hi') || q.includes('hey')) {
-      return 'Hello! How can I help you today?';
-    }
-    if (q.includes('how are you')) {
-      return 'I am doing great, thank you for asking! How about you?';
-    }
-    if (q.includes('what is your name') || q.includes('who are you')) {
-      return 'My name is Vento Assistant, your personal voice assistant!';
-    }
-    if (q.includes('time')) {
-      const now = new Date();
-      return `The current time is ${now.toLocaleTimeString()}`;
-    }
-    if (q.includes('date')) {
-      const now = new Date();
-      return `Today is ${now.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}`;
-    }
-    if (q.includes('vento') || q.includes('what can you do')) {
-      return 'I can help you with text to speech, scanning text, and answer your questions!';
-    }
-    return `That's an interesting question! I'm still learning, but I'll do my best to help.`;
+  const copyText = async () => {
+    try { await navigator.clipboard.writeText(text); onToast('Copied!', 'success'); }
+    catch (e) { onToast('Could not copy', 'error'); }
   };
 
-  const speakAnswer = (answerText) => {
-    if (!window.speechSynthesis) return;
-    setAnswer(answerText); // Show the answer text
-    setIsSpeaking(true);
-    const utterance = new SpeechSynthesisUtterance(answerText);
-    utterance.lang = 'en-US';
-    utterance.rate = 1;
-    utterance.pitch = 1;
-
-    // Try to use a male voice (like Jarvis)
-    const maleVoice = systemVoices.find(v => isSystemVoiceMale(v.name));
-    if (maleVoice) utterance.voice = maleVoice;
-
-    utterance.onend = () => setIsSpeaking(false);
-    utterance.onerror = () => setIsSpeaking(false);
-
-    window.speechSynthesis.speak(utterance);
-  };
-
-  const toggleListening = async () => {
-    if (isListening) {
-      recognitionRef.current?.stop();
-      return;
-    }
-
-    if (isSpeaking) {
-      window.speechSynthesis.cancel();
-      setIsSpeaking(false);
-      return;
-    }
-
-    if (transcript) {
-      // If we have a transcript, answer it
-      const answer = await getAnswerFromAPI(transcript);
-      speakAnswer(answer);
-    } else {
-      // Start listening
-      recognitionRef.current?.start();
-    }
-  };
-
-  const handleKeyDown = async (e) => {
-    if (e.key === 'Enter' && transcript) {
-      const answer = await getAnswerFromAPI(transcript);
-      speakAnswer(answer);
-    }
-  };
+  const reset = () => { stopCamera(); setImage(null); setText(''); setStatus('idle'); setProgress(0); };
 
   return (
     <div className="animate-fadeIn max-w-3xl mx-auto">
       <div className="mb-6">
-        <h2 className="text-2xl font-display font-bold text-charcoal mb-1">Voice Assistant</h2>
-        <p className="text-charcoalLight text-sm">Ask me anything, I'll respond only with voice!</p>
+        <h2 className="text-2xl font-display font-bold text-charcoal mb-1">Scan Text</h2>
+        <p className="text-charcoalLight text-sm">Take a photo, paste a screenshot or upload an image, and get the text back</p>
       </div>
 
-      <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-8 mb-6 text-center">
-        <div className="mb-6">
-          <button 
-            onClick={toggleListening}
-            className={`w-32 h-32 rounded-full flex items-center justify-center mx-auto transition-all duration-300 ${isListening ? 'bg-red-500 animate-pulse scale-110' : isSpeaking ? 'bg-accent' : 'bg-teal hover:bg-tealDark'} text-white shadow-lg`}
-          >
-            <Icons.Mic s={48} />
-          </button>
+      <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-6 mb-6">
+        <div className="mb-4 max-w-xs">
+          <SearchableDropdown options={LANGUAGES} value={language} onChange={setLanguage} placeholder="Text language" label="Text language" icon={Icons.Globe} />
         </div>
 
-        <div className="mb-4">
-          <p className="text-sm font-semibold text-charcoal mb-2">
-            {isListening ? 'Listening...' : isSpeaking ? 'Speaking...' : 'Tap to start listening!'}
-          </p>
-          {isListening && (
-            <div className="flex items-center justify-center gap-1 h-8">
-              {Array.from({length:12}).map((_,i) => (
-                <div key={i} className="w-2 rounded-full bg-teal animate-wave" style={{animationDelay: `${i*0.05}s`}}></div>
-              ))}
+        {cameraOn ? (
+          <div>
+            <div className="rounded-xl overflow-hidden bg-black aspect-video mb-4">
+              <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
             </div>
-          )}
-        </div>
-
-        <div className="p-4 bg-sand/50 border border-sandDark rounded-xl mb-4">
-          <label className="block text-xs font-semibold text-charcoalLight uppercase tracking-wide mb-2">
-            Your Question
-          </label>
-          <textarea
-            value={transcript}
-            onChange={(e) => setTranscript(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder="Your question will appear here..."
-            className="w-full p-3 border-0 rounded-lg text-sm bg-transparent outline-none resize-none"
-            rows={3}
-          />
-        </div>
-
-        {answer && (
-          <div className="p-4 bg-teal/10 border border-teal/30 rounded-xl mb-4">
-            <label className="block text-xs font-semibold text-teal uppercase tracking-wide mb-2">
-              Jarvis's Answer
-            </label>
-            <p className="text-sm text-charcoal leading-relaxed">{answer}</p>
+            <div className="flex gap-3">
+              <button onClick={capture} className="flex items-center gap-2 px-6 py-3 bg-teal hover:bg-tealDark text-white rounded-xl font-medium text-sm transition-colors"><Icons.Camera s={18} /> Take Photo</button>
+              <button onClick={stopCamera} className="px-6 py-3 border-2 border-sandDark text-charcoal hover:bg-sand rounded-xl font-medium text-sm transition-colors">Cancel</button>
+            </div>
+          </div>
+        ) : image ? (
+          <div>
+            <div className="relative rounded-xl overflow-hidden bg-sand/40 border-2 border-sandDark mb-4 flex items-center justify-center max-h-80">
+              <img src={image} alt="Image being scanned" className="max-h-80 object-contain" />
+              {status === 'scanning' && (
+                <div className="absolute inset-0 bg-black/40 flex flex-col items-center justify-center gap-3">
+                  <Icons.Loader s={32} c="text-white" />
+                  <p className="text-white font-medium text-sm">Reading text... {progress}%</p>
+                  <div className="w-48 h-1.5 bg-white/30 rounded-full overflow-hidden"><div className="h-full bg-white transition-all" style={{ width: `${progress}%` }} /></div>
+                </div>
+              )}
+            </div>
+            <button onClick={reset} disabled={status === 'scanning'} className="px-5 py-2.5 border-2 border-sandDark text-charcoal hover:bg-sand rounded-xl font-medium text-sm transition-colors disabled:opacity-50">Scan another image</button>
+          </div>
+        ) : (
+          <div
+            onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={(e) => { e.preventDefault(); setDragOver(false); loadFile(e.dataTransfer.files[0]); }}
+            className={`border-2 border-dashed rounded-xl p-8 text-center transition-colors ${dragOver ? 'border-teal bg-teal/5' : 'border-sandDark'}`}
+          >
+            <p className="text-charcoal font-medium mb-1">Paste a screenshot (Ctrl+V), drop an image here, or choose a source</p>
+            <p className="text-charcoalLight text-xs mb-5">The text is extracted as soon as the image is added</p>
+            <div className="flex flex-wrap gap-3 justify-center">
+              <button onClick={startCamera} className="flex items-center gap-2 px-6 py-3 bg-teal hover:bg-tealDark text-white rounded-xl font-medium text-sm transition-colors"><Icons.Camera s={18} /> Open Camera</button>
+              <button onClick={() => fileRef.current && fileRef.current.click()} className="flex items-center gap-2 px-6 py-3 border-2 border-teal text-teal hover:bg-teal hover:text-white rounded-xl font-medium text-sm transition-colors"><Icons.Download s={18} c="rotate-180" /> Upload Image</button>
+            </div>
+            <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => { loadFile(e.target.files[0]); e.target.value = ''; }} />
           </div>
         )}
+      </div>
 
-        <div className="flex justify-center gap-3">
-          <button 
-            onClick={async () => {
-              if (transcript) {
-                const ans = await getAnswerFromAPI(transcript);
-                speakAnswer(ans);
-              }
-            }}
-            disabled={!transcript || isSpeaking || isLoading}
-            className="flex items-center gap-2 px-6 py-3 bg-teal hover:bg-tealDark text-white rounded-xl font-medium text-sm transition-colors disabled:opacity-50"
-          >
-            {isLoading ? <Icons.Loader s={16} /> : <Icons.Play s={16} />}
-            {isLoading ? ' Thinking...' : ' Get Answer'}
+      {status === 'done' && (
+        <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-6 animate-fadeIn">
+          <h3 className="text-sm font-semibold text-charcoal mb-3">Extracted text</h3>
+          <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder="No text found" className="w-full h-48 p-4 border-2 border-sandDark rounded-xl text-sm resize-y outline-none focus:border-teal transition-colors bg-sand/30" />
+          <div className="flex flex-wrap gap-3 mt-4">
+            <button onClick={copyText} disabled={!text.trim()} className="px-5 py-2.5 border-2 border-teal text-teal hover:bg-teal hover:text-white rounded-xl text-sm font-medium transition-colors disabled:opacity-50">Copy</button>
+            <button onClick={() => onSendToTTS(text)} disabled={!text.trim()} className="flex items-center gap-2 px-5 py-2.5 bg-teal hover:bg-tealDark text-white rounded-xl text-sm font-medium transition-colors disabled:opacity-50"><Icons.Volume2 s={16} /> Read it aloud</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+// ============================================
+// SPEECH TO TEXT (transcribe audio/video, speakers, summary, translation, export)
+// ============================================
+const STT_LANGS = [
+  { code: 'auto', name: 'Detect automatically', flag: '✨' },
+  { code: 'mixed', name: 'Urdu + English mixed', flag: '🇵🇰' },
+  ...LANGUAGES
+];
+
+const clockLabel = (sec) => { sec = Math.max(0, Math.floor(sec || 0)); const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60; return (h ? h + ':' : '') + String(m).padStart(h ? 2 : 1, '0') + ':' + String(s).padStart(2, '0'); };
+const srtTime = (sec) => { const ms = Math.round(Math.max(0, sec) * 1000); const p = (n, w = 2) => String(n).padStart(w, '0'); return `${p(Math.floor(ms / 3600000))}:${p(Math.floor(ms / 60000) % 60)}:${p(Math.floor(ms / 1000) % 60)},${p(ms % 1000, 3)}`; };
+
+const downloadBlob = (blob, name) => {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
+const SpeechToText = ({ onToast, onSendToTTS }) => {
+  const [file, setFile] = useState(null);
+  const [language, setLanguage] = useState('auto');
+  const [speakersOn, setSpeakersOn] = useState(true);
+  const [segments, setSegments] = useState(null);
+  const [names, setNames] = useState({});
+  const [busy, setBusy] = useState('');           // '' | 'transcribe' | 'summary' | 'translate'
+  const [summary, setSummary] = useState(null);
+  const [target, setTarget] = useState('en');
+  const [translation, setTranslation] = useState('');
+  const [recording, setRecording] = useState(false);
+  const [recTime, setRecTime] = useState(0);
+  const fileRef = useRef(null);
+  const recRef = useRef({});
+
+  useEffect(() => () => { recRef.current.stream?.getTracks().forEach(t => t.stop()); clearInterval(recRef.current.timer); }, []);
+
+  const speakerName = (id) => names[id] || id;
+  const plainText = (withTimes) => (segments || []).map(s => `${speakerOn() ? speakerName(s.speaker) + (withTimes ? ` [${clockLabel(s.start)}]` : '') + ': ' : ''}${s.text}`).join('\n');
+  const speakerOn = () => speakersOn && new Set((segments || []).map(s => s.speaker)).size > 1;
+  const onlyText = () => (segments || []).map(s => s.text).join(' ');
+
+  const reset = () => { setSegments(null); setSummary(null); setTranslation(''); setNames({}); };
+
+  const pick = (f) => {
+    if (!f) return;
+    if (!/^(audio|video)\//.test(f.type) && !/\.(mp3|wav|m4a|ogg|opus|webm|mp4|mov|mkv|aac|flac)$/i.test(f.name)) { onToast('Please choose an audio or video file', 'error'); return; }
+    if (f.size > 80 * 1024 * 1024) { onToast('That file is over 80 MB. Try a shorter clip.', 'error'); return; }
+    setFile(f); reset();
+  };
+
+  const toggleRecord = async () => {
+    if (recording) { recRef.current.mr.stop(); return; }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mr = new MediaRecorder(stream); const chunks = [];
+      mr.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+      mr.onstop = () => {
+        clearInterval(recRef.current.timer); stream.getTracks().forEach(t => t.stop());
+        setRecording(false);
+        const blob = new Blob(chunks, { type: mr.mimeType });
+        pick(new File([blob], 'recording.webm', { type: mr.mimeType || 'audio/webm' }));
+      };
+      recRef.current = { mr, stream, timer: setInterval(() => setRecTime(t => t + 1), 1000) };
+      setRecTime(0); mr.start(); setRecording(true); reset(); setFile(null);
+    } catch (e) { onToast('Microphone permission was denied', 'error'); }
+  };
+
+  const callJSON = async (path, body) => {
+    const res = await fetch(`${API_BASE}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Request failed');
+    return data;
+  };
+
+  const transcribe = async () => {
+    if (!file) return;
+    setBusy('transcribe'); reset();
+    try {
+      const res = await fetch(`${API_BASE}/api/stt/transcribe?lang=${language}&speakers=${speakersOn ? 1 : 0}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Transcription failed');
+      setSegments(data.segments);
+      if (!data.segments.length) onToast('No speech was found in this file', 'warning');
+    } catch (e) { onToast(e.message, 'error'); }
+    setBusy('');
+  };
+
+  const doSummary = async () => {
+    setBusy('summary');
+    try {
+      const text = segments.map(s => `[${Math.round(s.start)}] ${speakerName(s.speaker)}: ${s.text}`).join('\n');
+      setSummary(await callJSON('/api/text/summarize', { text, language: language.length === 2 ? language : undefined }));
+    } catch (e) { onToast(e.message, 'error'); }
+    setBusy('');
+  };
+
+  const doTranslate = async () => {
+    setBusy('translate');
+    try { setTranslation((await callJSON('/api/text/translate', { text: plainText(false), target })).translation); }
+    catch (e) { onToast(e.message, 'error'); }
+    setBusy('');
+  };
+
+  const copy = async (text) => { try { await navigator.clipboard.writeText(text); onToast('Copied!', 'success'); } catch (e) { onToast('Could not copy', 'error'); } };
+
+  const exportTXT = () => downloadBlob(new Blob([plainText(true)], { type: 'text/plain;charset=utf-8' }), 'transcript.txt');
+  const exportSRT = () => downloadBlob(new Blob([segments.map((s, i) => `${i + 1}\n${srtTime(s.start)} --> ${srtTime(Math.max(s.end, s.start + 0.5))}\n${s.text}\n`).join('\n')], { type: 'text/plain;charset=utf-8' }), 'subtitles.srt');
+  // PDF through the browser's own print dialog, so Urdu and other scripts render correctly.
+  const exportPDF = () => {
+    const w = window.open('', '_blank');
+    if (!w) { onToast('Allow pop-ups to export the PDF', 'warning'); return; }
+    const esc = (t) => t.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+    const rows = segments.map(s => `<p dir="auto"><b>${speakerOn() ? esc(speakerName(s.speaker)) + ' · ' : ''}${clockLabel(s.start)}</b><br>${esc(s.text)}</p>`).join('');
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Transcript</title><style>body{font-family:system-ui,'Noto Nastaliq Urdu','Noto Sans Arabic',sans-serif;max-width:720px;margin:32px auto;line-height:1.7;color:#111}p{margin:0 0 14px}b{color:#0d7377;font-size:12px}</style></head><body><h2>Transcript</h2>${rows}</body></html>`);
+    w.document.close(); w.focus(); setTimeout(() => w.print(), 300);
+    onToast('In the print window, choose "Save as PDF"', 'info');
+  };
+
+  const speakers = [...new Set((segments || []).map(s => s.speaker))];
+  const Btn = ({ onClick, children, disabled, primary }) => (
+    <button onClick={onClick} disabled={disabled} className={`px-4 py-2 rounded-xl text-sm font-medium transition-colors disabled:opacity-50 ${primary ? 'bg-teal hover:bg-tealDark text-white' : 'border-2 border-sandDark text-charcoal hover:bg-sand'}`}>{children}</button>
+  );
+
+  return (
+    <div className="animate-fadeIn max-w-3xl mx-auto">
+      <div className="mb-6">
+        <h2 className="text-2xl font-display font-bold text-charcoal mb-1">Speech to Text</h2>
+        <p className="text-charcoalLight text-sm">Turn any recording or video into text, with speaker labels. Urdu, English and mixed speech work.</p>
+      </div>
+
+      <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-6 mb-6">
+        <div className="flex flex-wrap gap-3 mb-4">
+          <Btn onClick={() => fileRef.current && fileRef.current.click()} disabled={recording}>{file ? 'Choose another file' : 'Upload audio or video'}</Btn>
+          <button onClick={toggleRecord} className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-colors ${recording ? 'bg-red-500 text-white' : 'border-2 border-sandDark text-charcoal hover:bg-sand'}`}>
+            {recording ? <><Icons.Square s={14} /> Stop ({clockLabel(recTime)})</> : <><Icons.Mic s={16} /> Record now</>}
           </button>
-          <button 
-            onClick={() => {
-              setTranscript('');
-              setAnswer('');
-            }}
-            disabled={!transcript && !answer}
-            className="flex items-center gap-2 px-6 py-3 border-2 border-sandDark text-charcoal hover:bg-sand rounded-xl font-medium text-sm transition-colors disabled:opacity-50"
-          >
-            <Icons.X s={16} /> Clear
+          <input ref={fileRef} type="file" accept="audio/*,video/*" className="hidden" onChange={(e) => { pick(e.target.files[0]); e.target.value = ''; }} />
+        </div>
+        {file && <p className="text-sm text-charcoal mb-4" dir="auto">📎 {file.name} <span className="text-charcoalLight">({(file.size / 1048576).toFixed(1)} MB)</span></p>}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4 items-end">
+          <SearchableDropdown options={STT_LANGS} value={language} onChange={setLanguage} placeholder="Language spoken" label="Language spoken" icon={Icons.Globe} />
+          <label className="flex items-center gap-2 text-sm text-charcoal cursor-pointer select-none pb-3"><input type="checkbox" checked={speakersOn} onChange={(e) => setSpeakersOn(e.target.checked)} className="accent-teal w-4 h-4" /> Detect different speakers</label>
+        </div>
+        <Btn primary onClick={transcribe} disabled={!file || busy === 'transcribe' || recording}>{busy === 'transcribe' ? 'Transcribing... this can take a minute' : 'Convert to text'}</Btn>
+      </div>
+
+      {segments && segments.length > 0 && (
+        <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-6 mb-6 animate-fadeIn">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <h3 className="text-sm font-semibold text-charcoal">Transcript</h3>
+            <div className="flex flex-wrap gap-2">
+              <Btn onClick={() => copy(plainText(false))}>Copy</Btn><Btn onClick={exportTXT}>TXT</Btn><Btn onClick={exportPDF}>PDF</Btn><Btn onClick={exportSRT}>Subtitles (SRT)</Btn>
+            </div>
+          </div>
+          {speakers.length > 1 && (
+            <div className="flex flex-wrap gap-2 mb-3">
+              {speakers.map(sp => <input key={sp} value={names[sp] ?? sp} onChange={(e) => setNames({ ...names, [sp]: e.target.value })} aria-label={`Rename ${sp}`} className="px-3 py-1.5 border-2 border-sandDark rounded-lg text-xs w-32 bg-warmWhite outline-none focus:border-teal" />)}
+              <span className="text-xs text-charcoalLight self-center">Click a name to rename a speaker</span>
+            </div>
+          )}
+          <div className="max-h-96 overflow-y-auto space-y-3 pr-1">
+            {segments.map((s, i) => (
+              <div key={i} className="text-sm">
+                <div className="text-[11px] font-semibold text-teal mb-0.5">{speakerOn() ? speakerName(s.speaker) + ' · ' : ''}{clockLabel(s.start)}</div>
+                <div dir="auto" className="text-charcoal leading-relaxed">{s.text}</div>
+              </div>
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-2 mt-4 pt-4 border-t border-sandDark">
+            <Btn onClick={doSummary} disabled={busy === 'summary'}>{busy === 'summary' ? 'Summarizing...' : 'Summary & chapters'}</Btn>
+            <Btn onClick={() => onSendToTTS(onlyText())}>Read it aloud</Btn>
+          </div>
+        </div>
+      )}
+
+      {summary && (
+        <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-6 mb-6 animate-fadeIn" dir="auto">
+          <h3 className="text-sm font-semibold text-charcoal mb-2">Summary</h3>
+          <p className="text-sm text-charcoal mb-4">{summary.summary}</p>
+          {summary.keyPoints.length > 0 && <><h4 className="text-xs font-semibold text-charcoalLight uppercase mb-1">Key points</h4><ul className="list-disc ml-5 text-sm text-charcoal mb-4 space-y-1">{summary.keyPoints.map((k, i) => <li key={i}>{k}</li>)}</ul></>}
+          {summary.actionItems.length > 0 && <><h4 className="text-xs font-semibold text-charcoalLight uppercase mb-1">Action items</h4><ul className="list-disc ml-5 text-sm text-charcoal mb-4 space-y-1">{summary.actionItems.map((k, i) => <li key={i}>{k}</li>)}</ul></>}
+          {summary.chapters.length > 0 && <><h4 className="text-xs font-semibold text-charcoalLight uppercase mb-1">Chapters</h4><ul className="text-sm text-charcoal space-y-1">{summary.chapters.map((c, i) => <li key={i}><span className="font-mono text-teal mr-2">{clockLabel(c.time)}</span>{c.title}</li>)}</ul></>}
+        </div>
+      )}
+
+      {segments && segments.length > 0 && (
+        <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-6 animate-fadeIn">
+          <h3 className="text-sm font-semibold text-charcoal mb-3">Translate the transcript</h3>
+          <div className="flex flex-wrap items-end gap-3 mb-3">
+            <div className="w-56"><SearchableDropdown options={LANGUAGES} value={target} onChange={setTarget} placeholder="Translate to" label="Translate to" icon={Icons.Globe} /></div>
+            <div className="pb-0.5"><Btn primary onClick={doTranslate} disabled={busy === 'translate'}>{busy === 'translate' ? 'Translating...' : 'Translate'}</Btn></div>
+          </div>
+          {translation && (
+            <>
+              <div dir="auto" className="p-4 bg-sand/40 border-2 border-sandDark rounded-xl text-sm text-charcoal whitespace-pre-wrap">{translation}</div>
+              <div className="flex gap-2 mt-3"><Btn onClick={() => copy(translation)}>Copy</Btn><Btn onClick={() => onSendToTTS(translation)}>Read it aloud</Btn></div>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
+// ============================================
+// IDENTIFY (what is this sound? what is in this picture?)
+// ============================================
+const KIND_STYLES = {
+  human: { icon: '🧑', label: 'Human', color: 'bg-blue-100 text-blue-800' },
+  animal: { icon: '🐾', label: 'Animal', color: 'bg-amber-100 text-amber-800' },
+  'non-living': { icon: '📦', label: 'Non-living', color: 'bg-slate-200 text-slate-800' },
+  plant: { icon: '🌿', label: 'Plant', color: 'bg-green-100 text-green-800' },
+  mixed: { icon: '🧩', label: 'Mixed', color: 'bg-purple-100 text-purple-800' },
+  machine: { icon: '⚙️', label: 'Machine', color: 'bg-slate-200 text-slate-800' },
+  nature: { icon: '🌊', label: 'Nature', color: 'bg-teal/15 text-teal' },
+  music: { icon: '🎵', label: 'Music', color: 'bg-pink-100 text-pink-800' },
+  other: { icon: '🔊', label: 'Other', color: 'bg-slate-200 text-slate-800' },
+};
+const kindStyle = (k, fallback) => KIND_STYLES[String(k || '').toLowerCase()] || fallback || KIND_STYLES.other;
+
+const ConfidenceBar = ({ value }) => {
+  const pct = Math.round(Math.max(0, Math.min(1, value || 0)) * 100);
+  return (
+    <div className="flex items-center gap-2 text-[11px] text-charcoalLight" title="How sure the AI is. Voice age and gender are only estimates.">
+      <div className="w-20 h-1.5 bg-sandDark rounded-full overflow-hidden"><div className="h-full bg-teal rounded-full" style={{ width: `${pct}%` }} /></div>{pct}%
+    </div>
+  );
+};
+
+const IdentifyPage = ({ onToast }) => {
+  const [tab, setTab] = useState('sound');
+  return (
+    <div className="animate-fadeIn max-w-3xl mx-auto">
+      <div className="mb-6">
+        <h2 className="text-2xl font-display font-bold text-charcoal mb-1">Identify</h2>
+        <p className="text-charcoalLight text-sm">Find out who or what is making a sound, or what is in a picture.</p>
+      </div>
+      <div className="inline-flex border-2 border-sandDark rounded-xl overflow-hidden mb-5">
+        {[['sound', '🎧 Sound'], ['picture', '🖼️ Picture']].map(([id, label]) => (
+          <button key={id} onClick={() => setTab(id)} className={`px-5 py-2.5 text-sm font-medium transition-colors ${tab === id ? 'bg-teal text-white' : 'text-charcoal hover:bg-sand'}`}>{label}</button>
+        ))}
+      </div>
+      {tab === 'sound' ? <SoundIdentify onToast={onToast} /> : <PictureIdentify onToast={onToast} />}
+    </div>
+  );
+};
+
+const SoundIdentify = ({ onToast }) => {
+  const [recording, setRecording] = useState(false);
+  const [seconds, setSeconds] = useState(0);
+  const [level, setLevel] = useState(0);
+  const [file, setFile] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+  const fileRef = useRef(null);
+  const rec = useRef({});
+  const MAX_SECONDS = 30;
+
+  useEffect(() => () => { const r = rec.current; clearInterval(r.timer); cancelAnimationFrame(r.raf); r.stream?.getTracks().forEach(t => t.stop()); }, []);
+
+  const analyse = async (blob) => {
+    setBusy(true); setResult(null);
+    try {
+      const res = await fetch(`${API_BASE}/api/identify/audio`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: blob });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Could not analyse this sound');
+      setResult(data);
+    } catch (e) { onToast(e.message, 'error'); }
+    setBusy(false);
+  };
+
+  const stopRec = () => { if (rec.current.mr && rec.current.mr.state !== 'inactive') rec.current.mr.stop(); };
+  const startRec = async () => {
+    try {
+      setResult(null); setFile(null);
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const ctx = audioCtx(); await ctx.resume();
+      const analyser = ctx.createAnalyser(); analyser.fftSize = 512;
+      ctx.createMediaStreamSource(stream).connect(analyser);
+      const buf = new Uint8Array(analyser.fftSize);
+      const meter = () => {
+        analyser.getByteTimeDomainData(buf);
+        let sum = 0; for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; sum += v * v; }
+        setLevel(Math.min(1, Math.sqrt(sum / buf.length) * 3)); rec.current.raf = requestAnimationFrame(meter);
+      };
+      const mr = new MediaRecorder(stream); const chunks = [];
+      mr.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+      mr.onstop = () => {
+        clearInterval(rec.current.timer); cancelAnimationFrame(rec.current.raf); stream.getTracks().forEach(t => t.stop());
+        setRecording(false); setLevel(0);
+        if (chunks.length) analyse(new Blob(chunks, { type: mr.mimeType }));
+      };
+      setSeconds(0);
+      rec.current = { mr, stream, raf: requestAnimationFrame(meter), timer: setInterval(() => setSeconds(t => { if (t + 1 >= MAX_SECONDS) stopRec(); return t + 1; }), 1000) };
+      mr.start(); setRecording(true);
+    } catch (e) { onToast('Microphone permission was denied', 'error'); }
+  };
+
+  const pickFile = (f) => {
+    if (!f) return;
+    if (f.size > 40 * 1024 * 1024) { onToast('That file is over 40 MB', 'error'); return; }
+    setFile(f); analyse(f);
+  };
+
+  return (
+    <div>
+      <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-6 mb-5">
+        <p className="text-sm text-charcoalLight mb-4">Record up to {MAX_SECONDS} seconds, or upload a clip. It can tell a man from a woman, a child from an elderly person, and which animal is calling.</p>
+        <div className="flex flex-wrap items-center gap-3">
+          <button onClick={recording ? stopRec : startRec} disabled={busy} className={`flex items-center gap-2 px-6 py-3 rounded-xl text-sm font-medium text-white transition-colors disabled:opacity-50 ${recording ? 'bg-charcoal' : 'bg-red-500 hover:bg-red-600'}`}>
+            {recording ? <><Icons.Square s={14} /> Stop &amp; identify ({seconds}s)</> : <><Icons.Mic s={18} /> Listen with microphone</>}
           </button>
+          <button onClick={() => fileRef.current && fileRef.current.click()} disabled={busy || recording} className="px-6 py-3 border-2 border-teal text-teal hover:bg-teal hover:text-white rounded-xl text-sm font-medium transition-colors disabled:opacity-50">Upload audio</button>
+          <input ref={fileRef} type="file" accept="audio/*,video/*" className="hidden" onChange={(e) => { pickFile(e.target.files[0]); e.target.value = ''; }} />
+          {recording && <div className="flex-1 min-w-[120px] h-2 bg-sandDark rounded-full overflow-hidden"><div className="h-full bg-red-500 transition-[width] duration-75" style={{ width: `${Math.round(level * 100)}%` }} /></div>}
+        </div>
+        {file && !recording && <p className="text-xs text-charcoalLight mt-3" dir="auto">📎 {file.name}</p>}
+        {busy && <p className="text-sm text-teal mt-4 flex items-center gap-2"><Icons.Loader s={16} /> Listening carefully...</p>}
+      </div>
+
+      {result && (
+        <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-6 animate-fadeIn">
+          <p className="text-sm text-charcoal mb-4" dir="auto">{result.summary}</p>
+          {result.sounds.length === 0 && <p className="text-sm text-charcoalLight">No clear sound was found. Try again closer to the source.</p>}
+          <div className="space-y-3">
+            {result.sounds.map((s, i) => {
+              const k = kindStyle(s.category);
+              const isPerson = String(s.category).toLowerCase() === 'human';
+              return (
+                <div key={i} className="flex items-start gap-3 p-3 rounded-xl bg-sand/40 border border-sandDark">
+                  <div className="text-3xl leading-none mt-0.5">{k.icon}</div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2 mb-1">
+                      <span className="font-semibold text-charcoal" dir="auto">{s.label}</span>
+                      <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${k.color}`}>{k.label}</span>
+                      {isPerson && s.gender && s.gender !== 'n/a' && s.gender !== 'unknown' && <span className="px-2 py-0.5 rounded-full text-[11px] bg-white border border-sandDark capitalize">{s.gender}</span>}
+                      {isPerson && s.ageGroup && s.ageGroup !== 'n/a' && <span className="px-2 py-0.5 rounded-full text-[11px] bg-white border border-sandDark capitalize">{s.ageGroup}</span>}
+                    </div>
+                    <p className="text-xs text-charcoalLight mb-1.5" dir="auto">{s.details}</p>
+                    <ConfidenceBar value={s.confidence} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <p className="text-[11px] text-charcoalLight mt-4">Age and gender from a voice are estimates and can be wrong, especially for children, whispers and recordings with noise.</p>
+        </div>
+      )}
+    </div>
+  );
+};
+
+const PictureIdentify = ({ onToast }) => {
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+  const fileRef = useRef(null);
+  const [cameraOn, setCameraOn] = useState(false);
+  const [image, setImage] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+
+  const stopCamera = () => { streamRef.current?.getTracks().forEach(t => t.stop()); streamRef.current = null; setCameraOn(false); };
+  useEffect(() => stopCamera, []);
+
+  const startCamera = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      streamRef.current = stream; setCameraOn(true); setImage(null); setResult(null);
+      setTimeout(() => { if (videoRef.current) videoRef.current.srcObject = stream; }, 0);
+    } catch (e) { onToast('Camera access denied or unavailable', 'error'); }
+  };
+
+  // Shrink to at most 1280px as JPEG so uploads stay small and fast.
+  const analyse = async (source, w, h) => {
+    const scale = Math.min(1, 1280 / Math.max(w, h));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(w * scale); canvas.height = Math.round(h * scale);
+    canvas.getContext('2d').drawImage(source, 0, 0, canvas.width, canvas.height);
+    setImage(canvas.toDataURL('image/jpeg', 0.85)); setResult(null); setBusy(true);
+    try {
+      const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.85));
+      const res = await fetch(`${API_BASE}/api/identify/image`, { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: blob });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Could not analyse this picture');
+      setResult(data);
+    } catch (e) { onToast(e.message, 'error'); }
+    setBusy(false);
+  };
+
+  const snap = () => {
+    const v = videoRef.current;
+    if (!v || !v.videoWidth) { onToast('Camera is still starting, try again', 'warning'); return; }
+    const w = v.videoWidth, h = v.videoHeight;
+    const frame = document.createElement('canvas'); frame.width = w; frame.height = h; frame.getContext('2d').drawImage(v, 0, 0);
+    stopCamera(); analyse(frame, w, h);
+  };
+
+  const loadFile = (file) => {
+    if (!file || !file.type.startsWith('image/')) { onToast('Please choose an image file', 'error'); return; }
+    stopCamera();
+    const url = URL.createObjectURL(file); const img = new Image();
+    img.onload = () => { analyse(img, img.naturalWidth, img.naturalHeight); URL.revokeObjectURL(url); };
+    img.onerror = () => onToast('Could not open that image', 'error');
+    img.src = url;
+  };
+
+  useEffect(() => {
+    const onPaste = (e) => {
+      const item = Array.from(e.clipboardData?.items || []).find(i => i.type.startsWith('image/'));
+      if (item) { e.preventDefault(); loadFile(item.getAsFile()); }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, []);
+
+  const k = result ? kindStyle(result.kind) : null;
+  return (
+    <div>
+      <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-6 mb-5">
+        {cameraOn ? (
+          <div>
+            <div className="rounded-xl overflow-hidden bg-black aspect-video mb-4"><video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" /></div>
+            <div className="flex gap-3">
+              <button onClick={snap} className="flex items-center gap-2 px-6 py-3 bg-teal hover:bg-tealDark text-white rounded-xl font-medium text-sm"><Icons.Camera s={18} /> Take photo &amp; identify</button>
+              <button onClick={stopCamera} className="px-6 py-3 border-2 border-sandDark text-charcoal hover:bg-sand rounded-xl font-medium text-sm">Cancel</button>
+            </div>
+          </div>
+        ) : (
+          <>
+            {image && (
+              <div className="relative rounded-xl overflow-hidden bg-sand/40 border-2 border-sandDark mb-4 flex items-center justify-center max-h-80">
+                <img src={image} alt="Picture being identified" className="max-h-80 object-contain" />
+                {busy && <div className="absolute inset-0 bg-black/40 flex flex-col items-center justify-center gap-2"><Icons.Loader s={32} c="text-white" /><p className="text-white text-sm font-medium">Looking closely...</p></div>}
+              </div>
+            )}
+            <p className="text-sm text-charcoalLight mb-4">{image ? 'Try another picture:' : 'Take a photo, upload a picture or paste one with Ctrl+V.'}</p>
+            <div className="flex flex-wrap gap-3">
+              <button onClick={startCamera} disabled={busy} className="flex items-center gap-2 px-6 py-3 bg-teal hover:bg-tealDark text-white rounded-xl font-medium text-sm disabled:opacity-50"><Icons.Camera s={18} /> Open camera</button>
+              <button onClick={() => fileRef.current && fileRef.current.click()} disabled={busy} className="px-6 py-3 border-2 border-teal text-teal hover:bg-teal hover:text-white rounded-xl font-medium text-sm transition-colors disabled:opacity-50">Upload picture</button>
+              <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => { loadFile(e.target.files[0]); e.target.value = ''; }} />
+            </div>
+          </>
+        )}
+      </div>
+
+      {result && (
+        <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-6 animate-fadeIn">
+          <div className="flex items-center gap-3 mb-3">
+            <div className="text-4xl leading-none">{k.icon}</div>
+            <div><div className="text-xs text-charcoalLight">This picture shows</div><span className={`px-3 py-1 rounded-full text-sm font-semibold ${k.color}`}>{k.label}</span></div>
+          </div>
+          <p className="text-sm text-charcoal mb-4" dir="auto">{result.summary}</p>
+          <div className="space-y-2">
+            {result.items.map((it, i) => (
+              <div key={i} className="flex items-start gap-3 p-3 rounded-xl bg-sand/40 border border-sandDark">
+                <div className="text-2xl leading-none mt-0.5">{kindStyle(it.kind, k).icon}</div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 mb-0.5"><span className="font-semibold text-charcoal text-sm" dir="auto">{it.name}</span><span className="text-[11px] text-charcoalLight capitalize">{it.kind}</span></div>
+                  <p className="text-xs text-charcoalLight mb-1.5" dir="auto">{it.details}</p>
+                  <ConfidenceBar value={it.confidence} />
+                </div>
+              </div>
+            ))}
+          </div>
+          <p className="text-[11px] text-charcoalLight mt-4">People are described in general terms only; the app does not identify who someone is.</p>
+        </div>
+      )}
+    </div>
+  );
+};
+
+// ============================================
+// VOICE ASSISTANT (chat style: speak or type, replies appear as text and are spoken)
+// ============================================
+const SPEECH_LOCALES = {
+  en: 'en-US', ur: 'ur-PK', ar: 'ar-SA', hi: 'hi-IN', es: 'es-ES', fr: 'fr-FR', de: 'de-DE',
+  zh: 'zh-CN', ja: 'ja-JP', ko: 'ko-KR', pt: 'pt-BR', ru: 'ru-RU', it: 'it-IT', tr: 'tr-TR'
+};
+
+const VoiceAssistant = ({ onToast }) => {
+  const [messages, setMessages] = useState([]);
+  const [input, setInput] = useState('');
+  const [isListening, setIsListening] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [language, setLanguage] = useState('en');
+  const [voice, setVoice] = useState('Kore');
+  const [speakReplies, setSpeakReplies] = useState(true);
+  const recognitionRef = useRef(null);
+  const audioRef = useRef(null);
+  const messagesRef = useRef([]);
+  const bottomRef = useRef(null);
+  const speakRepliesRef = useRef(true);
+  const voiceRef = useRef('Kore');
+  const languageRef = useRef('en');
+  const [handsFree, setHandsFree] = useState(false);
+  const handsFreeRef = useRef(false);
+  const startListeningRef = useRef(() => {});
+  const emptyTurns = useRef(0);
+  const isListeningRef = useRef(false);
+
+  useEffect(() => { messagesRef.current = messages; bottomRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages, isLoading]);
+  useEffect(() => { speakRepliesRef.current = speakReplies; if (!speakReplies) stopSpeaking(); }, [speakReplies]);
+  useEffect(() => { voiceRef.current = voice; }, [voice]);
+  useEffect(() => { languageRef.current = language; }, [language]);
+  useEffect(() => { handsFreeRef.current = handsFree; emptyTurns.current = 0; if (handsFree && !isListening && !isSpeaking && !isLoading) startListeningRef.current(); if (!handsFree) recognitionRef.current?.abort(); }, [handsFree]);
+  useEffect(() => () => { handsFreeRef.current = false; stopSpeaking(); recognitionRef.current?.abort(); }, []);
+
+  // Conversation mode: while the assistant talks, listen for the user's voice and cut in when they speak.
+  useEffect(() => {
+    if (!(handsFree && isSpeaking)) return;
+    let stream, timer, loud = 0, cancelled = false;
+    (async () => {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false } });
+        if (cancelled) { stream.getTracks().forEach(t => t.stop()); return; }
+        const ctx = audioCtx(); await ctx.resume();
+        const analyser = ctx.createAnalyser(); analyser.fftSize = 1024;
+        ctx.createMediaStreamSource(stream).connect(analyser);
+        const buf = new Uint8Array(analyser.fftSize);
+        timer = setInterval(() => {
+          analyser.getByteTimeDomainData(buf);
+          let sum = 0; for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; sum += v * v; }
+          loud = Math.sqrt(sum / buf.length) > 0.06 ? loud + 1 : 0;
+          if (loud >= 4) { clearInterval(timer); stopSpeaking(); startListeningRef.current(); }   // ~0.3 s of speech
+        }, 80);
+      } catch (e) { /* no microphone access: the user can still tap the mic to interrupt */ }
+    })();
+    return () => { cancelled = true; clearInterval(timer); stream?.getTracks().forEach(t => t.stop()); };
+  }, [handsFree, isSpeaking]);
+
+  const stopSpeaking = () => {
+    if (audioRef.current) { audioRef.current.pause(); audioRef.current = null; }
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
+    setIsSpeaking(false);
+  };
+
+  // In conversation mode, go back to listening once the assistant has finished.
+  const listenAgain = () => { if (handsFreeRef.current) setTimeout(() => startListeningRef.current(), 350); };
+
+  const speak = async (text) => {
+    stopSpeaking();
+    setIsSpeaking(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/tts/synthesize`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, voice: voiceRef.current })
+      });
+      if (!res.ok) throw new Error('voice unavailable');
+      const url = URL.createObjectURL(await res.blob());
+      const audio = new Audio(url);
+      audioRef.current = audio;
+      audio.onended = () => { setIsSpeaking(false); URL.revokeObjectURL(url); listenAgain(); };
+      audio.onerror = () => setIsSpeaking(false);
+      await audio.play();
+    } catch (err) {
+      // Fall back to the browser's own voice so the assistant still talks.
+      if (!window.speechSynthesis) { setIsSpeaking(false); return; }
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = SPEECH_LOCALES[languageRef.current] || 'en-US';
+      u.onend = () => { setIsSpeaking(false); listenAgain(); };
+      u.onerror = () => setIsSpeaking(false);
+      window.speechSynthesis.speak(u);
+    }
+  };
+
+  const send = async (raw) => {
+    const question = (raw || '').trim();
+    if (!question || isLoading) return;
+    stopSpeaking();
+    const history = messagesRef.current.slice(-10).map(m => ({ role: m.role, text: m.text }));
+    setMessages(prev => [...prev, { id: Date.now(), role: 'user', text: question }]);
+    setInput('');
+    setIsLoading(true);
+    try {
+      const response = await api.post('/api/llm/chat', { question, messages: history });
+      if (!response.success) throw new Error(response.error || 'No answer');
+      setMessages(prev => [...prev, { id: Date.now() + 1, role: 'assistant', text: response.answer }]);
+      if (speakRepliesRef.current) speak(response.answer); else listenAgain();
+    } catch (err) {
+      console.error('Assistant error:', err);
+      setMessages(prev => [...prev, { id: Date.now() + 1, role: 'assistant', text: 'Sorry, I could not get an answer right now. Please try again.', error: true }]);
+      listenAgain();
+    }
+    setIsLoading(false);
+  };
+
+  const toggleListening = () => {
+    if (isListening) { setHandsFree(false); recognitionRef.current?.stop(); return; }
+    startListening();
+  };
+
+  const startListening = () => {
+    if (recognitionRef.current && isListeningRef.current) return;
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) { onToast('Speech recognition is not supported in this browser. Use Chrome or Edge, or type instead.', 'error'); return; }
+    stopSpeaking();
+    const recognition = new SpeechRecognition();
+    recognition.lang = SPEECH_LOCALES[language] || 'en-US';
+    recognition.continuous = false;
+    recognition.interimResults = true;
+    let finalText = '';
+    recognition.onstart = () => { isListeningRef.current = true; setIsListening(true); setInput(''); };
+    recognition.onresult = (event) => {
+      let interim = '';
+      finalText = '';
+      for (let i = 0; i < event.results.length; i++) {
+        const t = event.results[i][0].transcript;
+        if (event.results[i].isFinal) finalText += t; else interim += t;
+      }
+      setInput(finalText + interim);
+    };
+    recognition.onerror = (event) => {
+      if (event.error !== 'no-speech' && event.error !== 'aborted') onToast(`Microphone error: ${event.error}`, 'error');
+    };
+    recognition.onend = () => {
+      isListeningRef.current = false;
+      setIsListening(false);
+      if (finalText.trim()) { emptyTurns.current = 0; send(finalText); return; }
+      // Nothing heard: in conversation mode try again, but give up after a few silent rounds.
+      if (handsFreeRef.current) {
+        if (++emptyTurns.current >= 4) { setHandsFree(false); onToast('Conversation mode paused because I did not hear anything', 'info'); }
+        else setTimeout(() => startListeningRef.current(), 400);
+      }
+    };
+    recognitionRef.current = recognition;
+    try { recognition.start(); } catch (e) { isListeningRef.current = false; }
+  };
+  startListeningRef.current = startListening;
+
+  const clearChat = () => { stopSpeaking(); setMessages([]); setInput(''); };
+
+  return (
+    <div className="animate-fadeIn max-w-3xl mx-auto flex flex-col" style={{ height: 'calc(100vh - 9rem)', minHeight: '28rem' }}>
+      <div className="mb-4 flex items-start justify-between gap-3 flex-wrap">
+        <div>
+          <h2 className="text-2xl font-display font-bold text-charcoal mb-1">Voice Assistant</h2>
+          <p className="text-charcoalLight text-sm">Talk or type. Your words and the replies appear below.</p>
+        </div>
+        <div className="flex items-end gap-2 flex-wrap">
+          <div className="w-44"><SearchableDropdown options={LANGUAGES} value={language} onChange={setLanguage} placeholder="Language" label="I speak" icon={Icons.Globe} /></div>
+          <div className="w-44"><SearchableDropdown options={GEMINI_VOICES.map(v => ({ ...v, code: v.id }))} value={voice} onChange={setVoice} placeholder="Voice" label="Reply voice" icon={Icons.Volume2} /></div>
         </div>
       </div>
 
-      <div className="bg-warmWhite/80 border-2 border-sandDark/50 rounded-xl p-4">
-        <h3 className="text-sm font-semibold text-charcoal mb-3">Things you can ask:</h3>
-        <ul className="text-sm text-charcoalLight space-y-1">
-          <li>• Hello, how are you?</li>
-          <li>• What's your name?</li>
-          <li>• What time is it?</li>
-          <li>• What's today's date?</li>
-          <li>• What can you do?</li>
-        </ul>
+      <div className="flex-1 bg-warmWhite border-2 border-sandDark rounded-2xl p-4 overflow-y-auto mb-3 space-y-3">
+        {messages.length === 0 && !isLoading && (
+          <div className="h-full flex flex-col items-center justify-center text-center text-charcoalLight px-6">
+            <div className="w-14 h-14 rounded-full bg-teal/10 flex items-center justify-center mb-3"><Icons.Mic s={26} c="text-teal" /></div>
+            <p className="font-medium text-charcoal mb-1">Tap the mic and start talking</p>
+            <p className="text-xs">Try: "What can you do?", "Tell me a short story", or ask anything in your language.</p>
+          </div>
+        )}
+        {messages.map(m => (
+          <div key={m.id} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+            <div dir="auto" className={`max-w-[85%] px-4 py-2.5 rounded-2xl text-sm whitespace-pre-wrap break-words ${m.role === 'user' ? 'bg-teal text-white rounded-br-md' : m.error ? 'bg-red-50 text-red-600 border border-red-200 rounded-bl-md' : 'bg-sand text-charcoal rounded-bl-md'}`}>{m.text}</div>
+          </div>
+        ))}
+        {isLoading && (
+          <div className="flex justify-start"><div className="bg-sand text-charcoalLight px-4 py-2.5 rounded-2xl rounded-bl-md text-sm flex items-center gap-2"><Icons.Loader s={14} /> Thinking...</div></div>
+        )}
+        <div ref={bottomRef} />
+      </div>
+
+      <div className="flex items-center gap-2">
+        <button onClick={toggleListening} title={isListening ? 'Stop listening' : 'Start talking'} className={`w-14 h-14 rounded-full flex items-center justify-center flex-shrink-0 text-white shadow-md transition-all ${isListening ? 'bg-red-500 animate-pulse scale-105' : 'bg-teal hover:bg-tealDark'}`}>
+          {isListening ? <Icons.Square s={20} /> : <Icons.Mic s={24} />}
+        </button>
+        <input
+          dir="auto"
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') send(input); }}
+          placeholder={isListening ? 'Listening...' : 'Type a message or tap the mic'}
+          className="flex-1 h-14 px-4 border-2 border-sandDark rounded-2xl text-sm outline-none focus:border-teal transition-colors bg-warmWhite"
+        />
+        <button onClick={() => send(input)} disabled={!input.trim() || isLoading} className="h-14 px-5 bg-teal hover:bg-tealDark text-white rounded-2xl font-medium text-sm transition-colors disabled:opacity-50">Send</button>
+      </div>
+      <div className="flex items-center justify-between mt-2 text-xs text-charcoalLight">
+        <div className="flex items-center gap-4">
+          <label className="flex items-center gap-2 cursor-pointer select-none">
+            <input type="checkbox" checked={speakReplies} onChange={(e) => setSpeakReplies(e.target.checked)} className="accent-teal" /> Speak replies
+          </label>
+          <label className="flex items-center gap-2 cursor-pointer select-none" title="Keeps listening, answers out loud, and lets you interrupt by talking. Headphones work best.">
+            <input type="checkbox" checked={handsFree} onChange={(e) => setHandsFree(e.target.checked)} className="accent-teal" /> Conversation mode <span className="text-[11px] opacity-70">(talk over it to interrupt, use headphones)</span>
+          </label>
+        </div>
+        <div className="flex items-center gap-3">
+          {isSpeaking && <button onClick={stopSpeaking} className="text-red-500 font-medium hover:underline">Stop speaking</button>}
+          {messages.length > 0 && <button onClick={clearChat} className="hover:text-charcoal hover:underline">Clear chat</button>}
+        </div>
       </div>
     </div>
   );
 };
 
+// ============================================
+// RECORDING STUDIO + AUDIO EDITOR (all processing happens in the browser)
+// ============================================
+const audioCtx = () => (window.__ventoAC = window.__ventoAC || new (window.AudioContext || window.webkitAudioContext)());
+
+const AudioUtil = {
+  make(channels, length) { return audioCtx().createBuffer(channels, Math.max(1, length), audioCtx().sampleRate); },
+  slice(buf, start, end) {
+    const sr = buf.sampleRate;
+    const a = Math.max(0, Math.floor(start * sr));
+    const b = Math.min(buf.length, Math.floor(end * sr));
+    const out = AudioUtil.make(buf.numberOfChannels, b - a);
+    for (let c = 0; c < buf.numberOfChannels; c++) out.getChannelData(c).set(buf.getChannelData(c).subarray(a, Math.max(a, b)));
+    return out;
+  },
+  concat(parts) {
+    const channels = Math.max(...parts.map(p => p.numberOfChannels));
+    const total = parts.reduce((n, p) => n + p.length, 0);
+    const out = AudioUtil.make(channels, total);
+    let pos = 0;
+    for (const p of parts) {
+      for (let c = 0; c < channels; c++) out.getChannelData(c).set(p.getChannelData(Math.min(c, p.numberOfChannels - 1)), pos);
+      pos += p.length;
+    }
+    return out;
+  },
+  remove(buf, start, end) {
+    return AudioUtil.concat([AudioUtil.slice(buf, 0, start), AudioUtil.slice(buf, end, buf.duration)]);
+  },
+  insert(buf, clip, at) {
+    return AudioUtil.concat([AudioUtil.slice(buf, 0, at), clip, AudioUtil.slice(buf, at, buf.duration)]);
+  },
+  fade(buf, start, end, type) {
+    const out = AudioUtil.slice(buf, 0, buf.duration);
+    const a = Math.floor(start * buf.sampleRate), b = Math.min(out.length, Math.floor(end * buf.sampleRate));
+    for (let c = 0; c < out.numberOfChannels; c++) {
+      const d = out.getChannelData(c);
+      for (let i = a; i < b; i++) {
+        const t = (i - a) / Math.max(1, b - a);
+        d[i] *= type === 'in' ? t : 1 - t;
+      }
+    }
+    return out;
+  },
+  speed(buf, factor) {
+    const out = AudioUtil.make(buf.numberOfChannels, Math.floor(buf.length / factor));
+    for (let c = 0; c < buf.numberOfChannels; c++) {
+      const src = buf.getChannelData(c), dst = out.getChannelData(c);
+      for (let i = 0; i < dst.length; i++) {
+        const p = i * factor, i0 = Math.floor(p), f = p - i0;
+        dst[i] = src[i0] * (1 - f) + (src[Math.min(i0 + 1, src.length - 1)] * f);
+      }
+    }
+    return out;
+  },
+  // Change duration without changing pitch (WSOLA time stretch). rate 2 = twice as fast.
+  stretch(buf, rate) {
+    if (Math.abs(rate - 1) < 0.001) return AudioUtil.slice(buf, 0, buf.duration);
+    const sr = buf.sampleRate;
+    const N = 2 * Math.round(sr * 0.02);            // ~40 ms frames
+    const Hs = N / 2, tol = Math.round(sr * 0.008);
+    const len = buf.length;
+    if (len < N * 2) return AudioUtil.speed(buf, rate);
+    const outLen = Math.floor(len / rate);
+    const out = AudioUtil.make(buf.numberOfChannels, outLen);
+    const win = new Float32Array(N);
+    for (let i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / N);
+    const ref = buf.getChannelData(0);
+    const chans = Array.from({ length: buf.numberOfChannels }, (_, c) => buf.getChannelData(c));
+    const outs = Array.from({ length: buf.numberOfChannels }, (_, c) => out.getChannelData(c));
+    let prev = 0;
+    for (let k = 0, o = 0; o < outLen; k++, o += Hs) {
+      const ideal = Math.min(len - N, Math.round(o * rate));
+      let pos = ideal;
+      const target = prev + Hs;
+      if (k > 0 && target + Hs <= len) {
+        let best = -Infinity;
+        for (let c = Math.max(0, ideal - tol); c <= Math.min(len - N, ideal + tol); c += 2) {
+          let sum = 0;
+          for (let i = 0; i < Hs; i += 4) sum += ref[c + i] * ref[target + i];
+          if (sum > best) { best = sum; pos = c; }
+        }
+      }
+      for (let c = 0; c < chans.length; c++) {
+        const src = chans[c], dst = outs[c];
+        for (let i = 0; i < N && o + i < outLen; i++) dst[o + i] += src[pos + i] * win[i];
+      }
+      prev = pos;
+    }
+    return out;
+  },
+  // Shift pitch by a number of semitones, keeping the length the same.
+  pitch(buf, semitones) {
+    const f = Math.pow(2, semitones / 12);
+    return AudioUtil.stretch(AudioUtil.speed(buf, f), 1 / f);
+  },
+  mix(tracks) {
+    const active = tracks.filter(t => !t.muted);
+    if (!active.length) return null;
+    const sr = audioCtx().sampleRate;
+    const length = Math.max(...active.map(t => Math.floor((t.offset + t.buffer.duration) * sr)));
+    const out = AudioUtil.make(2, length);
+    const L = out.getChannelData(0), R = out.getChannelData(1);
+    for (const t of active) {
+      const start = Math.floor(t.offset * sr);
+      const l = t.buffer.getChannelData(0), r = t.buffer.getChannelData(Math.min(1, t.buffer.numberOfChannels - 1));
+      for (let i = 0; i < l.length && start + i < length; i++) { L[start + i] += l[i] * t.gain; R[start + i] += r[i] * t.gain; }
+    }
+    for (let i = 0; i < length; i++) { L[i] = Math.max(-1, Math.min(1, L[i])); R[i] = Math.max(-1, Math.min(1, R[i])); }
+    return out;
+  },
+  toWav(buf) {
+    const ch = buf.numberOfChannels, len = buf.length, sr = buf.sampleRate;
+    const data = new DataView(new ArrayBuffer(44 + len * ch * 2));
+    const str = (o, s) => { for (let i = 0; i < s.length; i++) data.setUint8(o + i, s.charCodeAt(i)); };
+    str(0, 'RIFF'); data.setUint32(4, 36 + len * ch * 2, true); str(8, 'WAVEfmt ');
+    data.setUint32(16, 16, true); data.setUint16(20, 1, true); data.setUint16(22, ch, true);
+    data.setUint32(24, sr, true); data.setUint32(28, sr * ch * 2, true); data.setUint16(32, ch * 2, true); data.setUint16(34, 16, true);
+    str(36, 'data'); data.setUint32(40, len * ch * 2, true);
+    const chans = Array.from({ length: ch }, (_, c) => buf.getChannelData(c));
+    let o = 44;
+    for (let i = 0; i < len; i++) for (let c = 0; c < ch; c++) {
+      const v = Math.max(-1, Math.min(1, chans[c][i]));
+      data.setInt16(o, v < 0 ? v * 0x8000 : v * 0x7fff, true); o += 2;
+    }
+    return new Blob([data], { type: 'audio/wav' });
+  },
+  async decode(blob) { return audioCtx().decodeAudioData(await blob.arrayBuffer()); }
+};
+
+// Tiny IndexedDB key/value store so recordings survive a refresh.
+const StudioDB = {
+  open() {
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open('vento-studio', 1);
+      req.onupgradeneeded = () => req.result.createObjectStore('kv');
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  },
+  async get(key) {
+    const db = await StudioDB.open();
+    return new Promise((resolve, reject) => { const r = db.transaction('kv').objectStore('kv').get(key); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
+  },
+  async set(key, value) {
+    const db = await StudioDB.open();
+    return new Promise((resolve, reject) => { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(value, key); tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); });
+  },
+  async del(key) {
+    const db = await StudioDB.open();
+    return new Promise((resolve, reject) => { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').delete(key); tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); });
+  }
+};
+
+const fmtClock = (s) => { s = Math.max(0, s || 0); const m = Math.floor(s / 60); return `${m}:${(s % 60).toFixed(1).padStart(4, '0')}`; };
+
+// One track's waveform; drag to select a range, click to place the cursor.
+const WaveCanvas = ({ track, total, selection, playhead, onSelect, onCursor, active }) => {
+  const ref = useRef(null);
+  const [width, setWidth] = useState(600);
+  const drag = useRef(null);
+  useEffect(() => {
+    const el = ref.current?.parentElement;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setWidth(Math.max(200, Math.floor(el.clientWidth))));
+    ro.observe(el); setWidth(Math.max(200, Math.floor(el.clientWidth)));
+    return () => ro.disconnect();
+  }, []);
+  const H = 72;
+  useEffect(() => {
+    const cv = ref.current; if (!cv) return;
+    const ctx = cv.getContext('2d');
+    ctx.clearRect(0, 0, width, H);
+    ctx.fillStyle = active ? 'rgba(13,115,119,0.07)' : 'transparent';
+    ctx.fillRect(0, 0, width, H);
+    const x0 = (track.offset / total) * width, x1 = ((track.offset + track.buffer.duration) / total) * width;
+    ctx.fillStyle = track.muted ? '#bbb' : '#1e3a8a';
+    const data = track.buffer.getChannelData(0);
+    const per = data.length / Math.max(1, x1 - x0);
+    for (let x = 0; x < x1 - x0; x++) {
+      let min = 1, max = -1;
+      const a = Math.floor(x * per), b = Math.min(data.length, Math.floor((x + 1) * per) + 1);
+      for (let i = a; i < b; i += Math.max(1, Math.floor((b - a) / 20))) { const v = data[i]; if (v < min) min = v; if (v > max) max = v; }
+      const y1 = (1 - max * track.gain) * H / 2, y2 = (1 - min * track.gain) * H / 2;
+      ctx.fillRect(x0 + x, Math.max(0, y1), 1, Math.max(1, Math.min(H, y2) - Math.max(0, y1)));
+    }
+    if (selection && selection.end > selection.start) {
+      ctx.fillStyle = 'rgba(245,158,11,0.3)';
+      const sx = ((track.offset + selection.start) / total) * width, ex = ((track.offset + selection.end) / total) * width;
+      ctx.fillRect(sx, 0, ex - sx, H);
+    } else if (selection) {
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(((track.offset + selection.start) / total) * width, 0, 2, H);
+    }
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect((playhead / total) * width, 0, 1.5, H);
+  }, [track, total, selection, playhead, width, active]);
+
+  const timeAt = (e) => {
+    const rect = ref.current.getBoundingClientRect();
+    const t = ((e.clientX - rect.left) / rect.width) * total - track.offset;
+    return Math.max(0, Math.min(track.buffer.duration, t));
+  };
+  return (
+    <canvas ref={ref} width={width} height={H} style={{ width: '100%', height: H, touchAction: 'none', cursor: 'text' }}
+      className="rounded-lg border border-sandDark bg-warmWhite block"
+      onPointerDown={(e) => { ref.current.setPointerCapture(e.pointerId); const t = timeAt(e); drag.current = t; onSelect({ start: t, end: t }); onCursor(track.offset + t); }}
+      onPointerMove={(e) => { if (drag.current === null) return; const t = timeAt(e); onSelect({ start: Math.min(drag.current, t), end: Math.max(drag.current, t) }); }}
+      onPointerUp={() => { drag.current = null; }} />
+  );
+};
+
+const RecordingStudio = ({ onToast, onSave }) => {
+  const [tracks, setTracks] = useState([]);
+  const [history, setHistory] = useState([]);
+  const [selId, setSelId] = useState(null);
+  const [selection, setSelection] = useState(null);
+  const [clipboard, setClipboard] = useState(null);
+  const [playhead, setPlayhead] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  // recorder
+  const [devices, setDevices] = useState([]);
+  const [deviceId, setDeviceId] = useState('');
+  const [recState, setRecState] = useState('idle'); // idle | recording | paused
+  const [elapsed, setElapsed] = useState(0);
+  const [level, setLevel] = useState(0);
+  const rec = useRef({});
+  const liveCanvas = useRef(null);
+  const play = useRef({ sources: [], startedAt: 0, startPos: 0, raf: 0 });
+  const trackCounter = useRef(1);
+  const tracksRef = useRef([]);
+  tracksRef.current = tracks;
+
+  const total = Math.max(10, ...tracks.map(t => t.offset + t.buffer.duration));
+  const selTrack = tracks.find(t => t.id === selId) || null;
+
+  // Load saved project and any unsaved recording draft.
+  useEffect(() => {
+    (async () => {
+      try {
+        const saved = await StudioDB.get('project');
+        const list = [];
+        for (const s of saved || []) list.push({ id: s.id, name: s.name, offset: s.offset, gain: s.gain, muted: s.muted, buffer: await AudioUtil.decode(s.wav) });
+        const draft = await StudioDB.get('draft');
+        if (draft && draft.size > 1000) {
+          try { list.push({ id: 'rec' + Date.now(), name: 'Recovered recording', offset: 0, gain: 1, muted: false, buffer: await AudioUtil.decode(draft) }); onToast('Recovered an unsaved recording', 'info'); } catch (e) { /* draft unreadable */ }
+          await StudioDB.del('draft');
+        }
+        trackCounter.current = list.length + 1;
+        setTracks(list);
+      } catch (e) { console.error('Studio load failed', e); }
+      setLoaded(true);
+    })();
+    navigator.mediaDevices?.enumerateDevices().then(d => setDevices(d.filter(x => x.kind === 'audioinput'))).catch(() => {});
+    return () => { stopPlayback(); rec.current.stream?.getTracks().forEach(t => t.stop()); cancelAnimationFrame(rec.current.raf); };
+  }, []);
+
+  // Auto-save the project whenever it changes.
+  useEffect(() => {
+    if (!loaded) return;
+    const id = setTimeout(() => {
+      StudioDB.set('project', tracks.map(t => ({ id: t.id, name: t.name, offset: t.offset, gain: t.gain, muted: t.muted, wav: AudioUtil.toWav(t.buffer) }))).catch(() => {});
+    }, 800);
+    return () => clearTimeout(id);
+  }, [tracks, loaded]);
+
+  // Every edit goes through here so Undo works.
+  const commit = (next) => { setHistory(h => [...h.slice(-19), tracksRef.current]); setTracks(next); };
+  const undo = () => { setHistory(h => { if (!h.length) return h; setTracks(h[h.length - 1]); return h.slice(0, -1); }); };
+  const updateTrack = (id, fn) => commit(tracks.map(t => t.id === id ? fn(t) : t));
+  const addTrack = (buffer, name, extra = {}) => {
+    const t = { id: 't' + Date.now() + Math.random().toString(36).slice(2, 5), name, buffer, offset: 0, gain: 1, muted: false, ...extra };
+    commit([...tracksRef.current, t]); setSelId(t.id); setSelection({ start: 0, end: 0 });
+    return t;
+  };
+
+  // ---------- playback ----------
+  const stopPlayback = () => {
+    const p = play.current;
+    p.sources.forEach(s => { try { s.stop(); } catch (e) {} });
+    p.sources = []; cancelAnimationFrame(p.raf); setIsPlaying(false);
+  };
+  const startPlayback = async () => {
+    stopPlayback();
+    const ctx = audioCtx(); await ctx.resume();
+    const from = playhead >= total - 0.05 ? 0 : playhead;
+    const p = play.current; p.startedAt = ctx.currentTime; p.startPos = from;
+    for (const t of tracksRef.current) {
+      if (t.muted) continue;
+      const end = t.offset + t.buffer.duration;
+      if (end <= from) continue;
+      const src = ctx.createBufferSource(); src.buffer = t.buffer;
+      const g = ctx.createGain(); g.gain.value = t.gain;
+      src.connect(g).connect(ctx.destination);
+      const when = Math.max(0, t.offset - from);
+      src.start(ctx.currentTime + when, Math.max(0, from - t.offset));
+      p.sources.push(src);
+    }
+    setIsPlaying(true);
+    const tick = () => {
+      const pos = p.startPos + (ctx.currentTime - p.startedAt);
+      const maxEnd = Math.max(0, ...tracksRef.current.filter(t => !t.muted).map(t => t.offset + t.buffer.duration));
+      if (pos >= maxEnd) { setPlayhead(maxEnd); stopPlayback(); return; }
+      setPlayhead(pos); p.raf = requestAnimationFrame(tick);
+    };
+    p.raf = requestAnimationFrame(tick);
+  };
+
+  // ---------- recording ----------
+  const drawLive = () => {
+    const r = rec.current; if (!r.analyser) return;
+    const buf = new Uint8Array(r.analyser.fftSize); r.analyser.getByteTimeDomainData(buf);
+    let sum = 0; for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; sum += v * v; }
+    const rms = Math.sqrt(sum / buf.length);
+    setLevel(Math.min(1, rms * 3));
+    const cv = liveCanvas.current;
+    if (cv) {
+      const ctx = cv.getContext('2d'), w = cv.width, h = cv.height;
+      ctx.drawImage(cv, -2, 0);                       // scroll left
+      ctx.clearRect(w - 2, 0, 2, h);
+      const amp = Math.min(1, rms * 4) * h;
+      ctx.fillStyle = r.paused ? '#bbb' : '#1e3a8a';
+      ctx.fillRect(w - 2, (h - amp) / 2, 1.5, Math.max(1, amp));
+    }
+    if (!r.paused && r.startedAt) setElapsed(r.accum + (performance.now() - r.startedAt) / 1000);
+    r.raf = requestAnimationFrame(drawLive);
+  };
+
+  const startRecording = async () => {
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) { onToast('Recording is not supported in this browser', 'error'); return; }
+    try {
+      stopPlayback();
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: deviceId ? { deviceId: { exact: deviceId } } : true });
+      navigator.mediaDevices.enumerateDevices().then(d => setDevices(d.filter(x => x.kind === 'audioinput')));
+      const ctx = audioCtx(); await ctx.resume();
+      const analyser = ctx.createAnalyser(); analyser.fftSize = 1024;
+      ctx.createMediaStreamSource(stream).connect(analyser);
+      const mr = new MediaRecorder(stream);
+      const chunks = [];
+      mr.ondataavailable = (e) => { if (e.data.size) { chunks.push(e.data); StudioDB.set('draft', new Blob(chunks, { type: mr.mimeType })).catch(() => {}); } };
+      mr.onstop = async () => {
+        cancelAnimationFrame(rec.current.raf);
+        stream.getTracks().forEach(t => t.stop());
+        try {
+          const buffer = await AudioUtil.decode(new Blob(chunks, { type: mr.mimeType }));
+          addTrack(buffer, `Recording ${trackCounter.current++}`);
+          onToast('Recording added as a new track', 'success');
+        } catch (e) { onToast('Could not read the recording', 'error'); }
+        await StudioDB.del('draft').catch(() => {});
+        setRecState('idle'); setElapsed(0); setLevel(0);
+        if (liveCanvas.current) liveCanvas.current.getContext('2d').clearRect(0, 0, liveCanvas.current.width, liveCanvas.current.height);
+      };
+      rec.current = { stream, mr, analyser, accum: 0, startedAt: performance.now(), paused: false, raf: 0 };
+      mr.start(1000);
+      setRecState('recording'); setElapsed(0);
+      rec.current.raf = requestAnimationFrame(drawLive);
+    } catch (err) {
+      onToast(err.name === 'NotAllowedError' ? 'Microphone permission was denied' : 'Could not start the microphone', 'error');
+    }
+  };
+  const pauseRecording = () => { const r = rec.current; r.mr.pause(); r.accum += (performance.now() - r.startedAt) / 1000; r.startedAt = 0; r.paused = true; setRecState('paused'); };
+  const resumeRecording = () => { const r = rec.current; r.mr.resume(); r.startedAt = performance.now(); r.paused = false; setRecState('recording'); };
+  const stopRecording = () => rec.current.mr && rec.current.mr.state !== 'inactive' && rec.current.mr.stop();
+
+  // ---------- editing ----------
+  const needTrack = () => { if (!selTrack) { onToast('Select a track first by clicking its waveform', 'warning'); return false; } return true; };
+  const hasRange = () => selection && selection.end - selection.start > 0.01;
+  const doTrim = () => { if (!needTrack()) return; if (!hasRange()) { onToast('Drag on the waveform to select the part to keep', 'warning'); return; }
+    updateTrack(selTrack.id, t => ({ ...t, offset: t.offset + selection.start, buffer: AudioUtil.slice(t.buffer, selection.start, selection.end) })); setSelection({ start: 0, end: 0 }); };
+  const doCopy = () => { if (!needTrack()) return false; if (!hasRange()) { onToast('Drag on the waveform to select what to copy', 'warning'); return false; }
+    setClipboard(AudioUtil.slice(selTrack.buffer, selection.start, selection.end)); onToast('Copied', 'info'); return true; };
+  const doCut = () => { if (!doCopy()) return; updateTrack(selTrack.id, t => ({ ...t, buffer: AudioUtil.remove(t.buffer, selection.start, selection.end) })); setSelection({ start: selection.start, end: selection.start }); };
+  const doPaste = () => { if (!clipboard) { onToast('Nothing copied yet', 'warning'); return; }
+    if (!selTrack) { addTrack(clipboard, `Pasted ${trackCounter.current++}`); return; }
+    const at = selection ? selection.start : selTrack.buffer.duration;
+    updateTrack(selTrack.id, t => ({ ...t, buffer: AudioUtil.insert(t.buffer, clipboard, at) })); };
+  const doSplit = () => { if (!needTrack()) return; const at = selection ? selection.start : 0;
+    if (at < 0.05 || at > selTrack.buffer.duration - 0.05) { onToast('Click inside the waveform where you want to split', 'warning'); return; }
+    const t = selTrack, a = { ...t, buffer: AudioUtil.slice(t.buffer, 0, at) };
+    const b = { ...t, id: 't' + Date.now() + 's', name: t.name + ' (part 2)', offset: t.offset + at, buffer: AudioUtil.slice(t.buffer, at, t.buffer.duration) };
+    commit(tracks.flatMap(x => x.id === t.id ? [a, b] : [x])); setSelection({ start: 0, end: 0 }); };
+  const doMerge = () => { if (!needTrack()) return; const i = tracks.findIndex(t => t.id === selTrack.id);
+    if (i >= tracks.length - 1) { onToast('Merge joins the selected track with the one below it', 'warning'); return; }
+    const a = tracks[i], b = tracks[i + 1];
+    const merged = { ...a, name: a.name + ' + ' + b.name, buffer: AudioUtil.concat([a.buffer, b.buffer]) };
+    commit(tracks.flatMap((x, k) => k === i ? [merged] : k === i + 1 ? [] : [x])); };
+  const doFade = (type) => { if (!needTrack()) return; const d = selTrack.buffer.duration;
+    const s = hasRange() ? selection.start : type === 'in' ? 0 : Math.max(0, d - 1.5), e = hasRange() ? selection.end : type === 'in' ? Math.min(d, 1.5) : d;
+    updateTrack(selTrack.id, t => ({ ...t, buffer: AudioUtil.fade(t.buffer, s, e, type) })); };
+  const doSpeed = (f) => { if (!needTrack()) return; updateTrack(selTrack.id, t => ({ ...t, buffer: AudioUtil.stretch(t.buffer, f) })); setSelection({ start: 0, end: 0 }); };
+  const doPitch = (st) => { if (!needTrack()) return; updateTrack(selTrack.id, t => ({ ...t, buffer: AudioUtil.pitch(t.buffer, st) })); };
+  const doDelete = (id) => { commit(tracks.filter(t => t.id !== id)); if (selId === id) { setSelId(null); setSelection(null); } };
+
+  const addFile = async (file, asMusic) => {
+    if (!file) return;
+    try {
+      const buffer = await AudioUtil.decode(file);
+      addTrack(buffer, asMusic ? `Music: ${file.name}` : file.name, asMusic ? { gain: 0.3 } : {});
+      onToast(asMusic ? 'Background music added at low volume. Adjust it with the slider.' : 'Audio added', 'success');
+    } catch (e) { onToast('Could not read that audio file', 'error'); }
+  };
+
+  const exportAs = async (format, saveToLibrary) => {
+    const mixed = AudioUtil.mix(tracks);
+    if (!mixed) { onToast('Nothing to export yet', 'warning'); return; }
+    setExporting(true);
+    try {
+      let blob = AudioUtil.toWav(mixed);
+      if (format !== 'wav' && !saveToLibrary) {
+        const res = await fetch(`${API_BASE}/api/convert?format=${format}`, { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: blob });
+        if (!res.ok) throw new Error('Conversion failed');
+        blob = await res.blob();
+      }
+      const url = URL.createObjectURL(blob);
+      if (saveToLibrary) {
+        const d = Math.round(mixed.duration);
+        onSave({ id: Date.now(), title: `Studio mix ${new Date().toLocaleTimeString()}`, text: '', date: new Date().toISOString(), feature: 'Recording Studio', language: '-', voice: '-', duration: `${Math.floor(d / 60)}:${(d % 60).toString().padStart(2, '0')}`, audioUrl: url, thumbnail: 'wave' });
+        onToast('Saved to My Recordings', 'success');
+      } else {
+        const a = document.createElement('a'); a.href = url; a.download = `vento-studio.${format}`; a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+    } catch (e) { onToast(e.message || 'Export failed', 'error'); }
+    setExporting(false);
+  };
+
+  const Btn = ({ onClick, children, disabled, tone }) => (
+    <button onClick={onClick} disabled={disabled} className={`px-3 py-2 rounded-lg text-xs font-medium transition-colors disabled:opacity-40 ${tone === 'primary' ? 'bg-teal hover:bg-tealDark text-white' : 'border-2 border-sandDark text-charcoal hover:bg-sand'}`}>{children}</button>
+  );
+
+  return (
+    <div className="animate-fadeIn max-w-4xl mx-auto">
+      <div className="mb-6">
+        <h2 className="text-2xl font-display font-bold text-charcoal mb-1">Recording Studio</h2>
+        <p className="text-charcoalLight text-sm">Record, edit and mix tracks. Everything is saved in your browser automatically.</p>
+      </div>
+
+      {/* Recorder */}
+      <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-5 mb-5">
+        <div className="flex flex-wrap items-center gap-3 mb-3">
+          <select value={deviceId} onChange={(e) => setDeviceId(e.target.value)} disabled={recState !== 'idle'} className="border-2 border-sandDark rounded-lg px-3 py-2 text-sm bg-warmWhite max-w-xs" aria-label="Microphone">
+            <option value="">Default microphone</option>
+            {devices.map((d, i) => <option key={d.deviceId || i} value={d.deviceId}>{d.label || `Microphone ${i + 1}`}</option>)}
+          </select>
+          <div className="text-2xl font-mono text-charcoal tabular-nums">{fmtClock(elapsed)}</div>
+          <div className="flex items-center gap-2 flex-1 min-w-[120px]" title="Input level">
+            <Icons.Mic s={16} c="text-charcoalLight" />
+            <div className="flex-1 h-2 bg-sandDark rounded-full overflow-hidden"><div className="h-full rounded-full transition-[width] duration-75" style={{ width: `${Math.round(level * 100)}%`, background: level > 0.85 ? '#ef4444' : '#0d7377' }} /></div>
+          </div>
+        </div>
+        <canvas ref={liveCanvas} width={800} height={56} className="w-full h-14 rounded-lg border border-sandDark bg-sand/30 mb-3" />
+        <div className="flex flex-wrap gap-2">
+          {recState === 'idle' && <button onClick={startRecording} className="flex items-center gap-2 px-5 py-2.5 bg-red-500 hover:bg-red-600 text-white rounded-xl text-sm font-medium"><span className="w-2.5 h-2.5 rounded-full bg-white" /> Record</button>}
+          {recState === 'recording' && <button onClick={pauseRecording} className="px-5 py-2.5 bg-accent text-white rounded-xl text-sm font-medium">Pause</button>}
+          {recState === 'paused' && <button onClick={resumeRecording} className="px-5 py-2.5 bg-teal text-white rounded-xl text-sm font-medium">Resume</button>}
+          {recState !== 'idle' && <button onClick={stopRecording} className="flex items-center gap-2 px-5 py-2.5 bg-charcoal text-white rounded-xl text-sm font-medium"><Icons.Square s={14} /> Stop & add track</button>}
+          {recState === 'idle' && <>
+            <label className="px-4 py-2.5 border-2 border-teal text-teal hover:bg-teal hover:text-white rounded-xl text-sm font-medium cursor-pointer transition-colors">Import audio<input type="file" accept="audio/*,video/*" className="hidden" onChange={(e) => { addFile(e.target.files[0], false); e.target.value = ''; }} /></label>
+            <label className="px-4 py-2.5 border-2 border-sandDark text-charcoal hover:bg-sand rounded-xl text-sm font-medium cursor-pointer transition-colors">Add background music<input type="file" accept="audio/*" className="hidden" onChange={(e) => { addFile(e.target.files[0], true); e.target.value = ''; }} /></label>
+          </>}
+        </div>
+      </div>
+
+      {/* Transport + edit toolbar */}
+      <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-5 mb-5">
+        <div className="flex flex-wrap items-center gap-2 mb-3">
+          <button onClick={isPlaying ? stopPlayback : startPlayback} disabled={!tracks.length} className="w-11 h-11 rounded-full bg-teal hover:bg-tealDark text-white flex items-center justify-center disabled:opacity-40" aria-label={isPlaying ? 'Pause' : 'Play all tracks'}>{isPlaying ? <Icons.Pause s={20} /> : <Icons.Play s={20} c="ml-0.5" />}</button>
+          <button onClick={() => { stopPlayback(); setPlayhead(0); }} className="px-3 py-2 text-xs border-2 border-sandDark rounded-lg hover:bg-sand">⏮ Start</button>
+          <span className="font-mono text-sm text-charcoal tabular-nums">{fmtClock(playhead)} / {fmtClock(total)}</span>
+          <div className="flex-1" />
+          <Btn onClick={undo} disabled={!history.length}>Undo</Btn>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Btn onClick={doTrim}>Trim to selection</Btn><Btn onClick={doCut}>Cut</Btn><Btn onClick={doCopy}>Copy</Btn><Btn onClick={doPaste}>Paste</Btn>
+          <Btn onClick={doSplit}>Split at cursor</Btn><Btn onClick={doMerge}>Merge with next</Btn>
+          <Btn onClick={() => doFade('in')}>Fade in</Btn><Btn onClick={() => doFade('out')}>Fade out</Btn>
+          <span className="text-xs text-charcoalLight self-center ml-1">Speed:</span>
+          {[0.5, 0.75, 1.25, 1.5, 2].map(f => <Btn key={f} onClick={() => doSpeed(f)}>{f}×</Btn>)}
+          <span className="text-xs text-charcoalLight self-center ml-1">Pitch:</span>
+          {[-4, -2, 2, 4].map(st => <Btn key={st} onClick={() => doPitch(st)}>{st > 0 ? '+' : ''}{st}</Btn>)}
+        </div>
+        <p className="text-[11px] text-charcoalLight mt-2">Click a waveform to select its track and place the cursor. Drag to select a range. Speed keeps the pitch; Pitch is in semitones and keeps the length.</p>
+      </div>
+
+      {/* Tracks */}
+      <div className="space-y-3 mb-5">
+        {!tracks.length && <div className="bg-warmWhite border-2 border-dashed border-sandDark rounded-2xl p-8 text-center text-charcoalLight text-sm">No tracks yet. Record something or import an audio file to begin.</div>}
+        {tracks.map(t => (
+          <div key={t.id} className={`bg-warmWhite border-2 rounded-2xl p-3 ${t.id === selId ? 'border-teal' : 'border-sandDark'}`}>
+            <div className="flex flex-wrap items-center gap-3 mb-2">
+              <span className="text-sm font-medium text-charcoal truncate max-w-[14rem]" dir="auto">{t.name}</span>
+              <span className="text-xs text-charcoalLight tabular-nums">{fmtClock(t.buffer.duration)}</span>
+              <div className="flex-1" />
+              <label className="flex items-center gap-1.5 text-xs text-charcoalLight">Vol
+                <input type="range" min="0" max="2" step="0.05" value={t.gain} onChange={(e) => updateTrack(t.id, x => ({ ...x, gain: parseFloat(e.target.value) }))} className="w-24 accent-teal" />
+                <span className="w-9 tabular-nums">{Math.round(t.gain * 100)}%</span>
+              </label>
+              <label className="flex items-center gap-1.5 text-xs text-charcoalLight">Start
+                <input type="number" min="0" step="0.1" value={Number(t.offset.toFixed(2))} onChange={(e) => updateTrack(t.id, x => ({ ...x, offset: Math.max(0, parseFloat(e.target.value) || 0) }))} className="w-16 border border-sandDark rounded px-1.5 py-1 text-xs bg-warmWhite" />s
+              </label>
+              <button onClick={() => updateTrack(t.id, x => ({ ...x, muted: !x.muted }))} className={`px-2.5 py-1 text-xs rounded-md border-2 ${t.muted ? 'bg-charcoal text-white border-charcoal' : 'border-sandDark text-charcoal hover:bg-sand'}`}>{t.muted ? 'Muted' : 'Mute'}</button>
+              <button onClick={() => doDelete(t.id)} className="p-1.5 hover:bg-sand rounded-md" title="Delete track" aria-label={`Delete ${t.name}`}><Icons.Trash2 s={16} /></button>
+            </div>
+            <WaveCanvas track={t} total={total} active={t.id === selId} playhead={playhead}
+              selection={t.id === selId ? selection : null}
+              onSelect={(sel) => { setSelId(t.id); setSelection(sel); }}
+              onCursor={(pos) => { if (!isPlaying) setPlayhead(pos); }} />
+          </div>
+        ))}
+      </div>
+
+      {/* Export */}
+      {tracks.length > 0 && (
+        <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-5 flex flex-wrap items-center gap-2">
+          <span className="text-sm font-semibold text-charcoal mr-2">Export mix</span>
+          {['wav', 'mp3', 'ogg', 'm4a', 'mp4'].map(f => <Btn key={f} disabled={exporting} onClick={() => exportAs(f, false)}>{f.toUpperCase()}</Btn>)}
+          <div className="flex-1" />
+          <Btn tone="primary" disabled={exporting} onClick={() => exportAs('wav', true)}>{exporting ? 'Working...' : 'Save to My Recordings'}</Btn>
+        </div>
+      )}
+    </div>
+  );
+};
 
 // ============================================
 // MY RECORDINGS (WORKING with API)
@@ -1355,6 +2418,7 @@ const Settings = ({ onToast, theme, setTheme }) => {
 // ============================================
 const App = () => {
   const [activeTab, setActiveTab] = useState('tts');
+  const [ttsDraft, setTtsDraft] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [recordings, setRecordings] = useState([]);
@@ -1392,7 +2456,11 @@ const App = () => {
 
   const navItems = [
     { id: 'tts', label: 'Text to Speech', icon: Icons.Type },
-     { id: 'assistant', label: 'Voice Assistant', icon: Icons.Mic },
+    { id: 'scan', label: 'Scan Text', icon: Icons.Camera },
+     { id: 'stt', label: 'Speech to Text', icon: Icons.Type },
+    { id: 'identify', label: 'Identify', icon: Icons.Sparkles },
+    { id: 'assistant', label: 'Voice Assistant', icon: Icons.Mic },
+    { id: 'studio', label: 'Recording Studio', icon: Icons.Waveform },
     { id: 'recordings', label: 'My Recordings', icon: Icons.History },
     { id: 'settings', label: 'Settings', icon: Icons.Settings },
   ];
@@ -1400,7 +2468,11 @@ const App = () => {
   const renderContent = () => {
     switch (activeTab) {
       case 'assistant': return <VoiceAssistant onToast={showToast} />;
-      case 'tts': return <TextToSpeech onSave={addRecording} onToast={showToast} />;
+      case 'studio': return <RecordingStudio onToast={showToast} onSave={addRecording} />;
+      case 'stt': return <SpeechToText onToast={showToast} onSendToTTS={(t) => { setTtsDraft(t); setActiveTab('tts'); }} />;
+      case 'identify': return <IdentifyPage onToast={showToast} />;
+      case 'scan': return <ScanText onToast={showToast} onSendToTTS={(t) => { setTtsDraft(t); setActiveTab('tts'); }} />;
+      case 'tts': return <TextToSpeech key={ttsDraft} initialText={ttsDraft} onSave={addRecording} onToast={showToast} />;
       
       case 'recordings': return <MyRecordings recordings={recordings} onDelete={deleteRecording} onRename={renameRecording} onToast={showToast} />;
       case 'settings': return <Settings onToast={showToast} theme={theme} setTheme={setTheme} />;

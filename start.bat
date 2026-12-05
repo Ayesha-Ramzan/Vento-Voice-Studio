@@ -22,11 +22,15 @@ if errorlevel 1 (
 )
 echo [OK] Dependencies installed
 echo.
+if not exist .env (
+    if exist .env.example copy .env.example .env >nul
+    echo [NOTE] Created .env. Open it and paste your GEMINI_API_KEY, then run this again.
+    echo Free key: https://aistudio.google.com/apikey
+    pause
+    exit /b 0
+)
 echo Starting Vento Server...
 echo.
 node server.js
 pause
 
-#open in browser
-#npm Start
-#http://localhost:3001

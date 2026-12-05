@@ -2,3 +2,7 @@ node_modules/
 myenv/
 recordings/
 uploads/
+tmp/
+.env
+.vercel/
+*.log
