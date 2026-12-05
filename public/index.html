@@ -1187,18 +1187,50 @@ const VoiceAssistant = ({ onToast }) => {
   const speakRepliesRef = useRef(true);
   const voiceRef = useRef('Kore');
   const languageRef = useRef('en');
+  const [handsFree, setHandsFree] = useState(false);
+  const handsFreeRef = useRef(false);
+  const startListeningRef = useRef(() => {});
+  const emptyTurns = useRef(0);
+  const isListeningRef = useRef(false);
 
   useEffect(() => { messagesRef.current = messages; bottomRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages, isLoading]);
   useEffect(() => { speakRepliesRef.current = speakReplies; if (!speakReplies) stopSpeaking(); }, [speakReplies]);
   useEffect(() => { voiceRef.current = voice; }, [voice]);
   useEffect(() => { languageRef.current = language; }, [language]);
-  useEffect(() => () => { stopSpeaking(); recognitionRef.current?.abort(); }, []);
+  useEffect(() => { handsFreeRef.current = handsFree; emptyTurns.current = 0; if (handsFree && !isListening && !isSpeaking && !isLoading) startListeningRef.current(); if (!handsFree) recognitionRef.current?.abort(); }, [handsFree]);
+  useEffect(() => () => { handsFreeRef.current = false; stopSpeaking(); recognitionRef.current?.abort(); }, []);
+
+  // Conversation mode: while the assistant talks, listen for the user's voice and cut in when they speak.
+  useEffect(() => {
+    if (!(handsFree && isSpeaking)) return;
+    let stream, timer, loud = 0, cancelled = false;
+    (async () => {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false } });
+        if (cancelled) { stream.getTracks().forEach(t => t.stop()); return; }
+        const ctx = audioCtx(); await ctx.resume();
+        const analyser = ctx.createAnalyser(); analyser.fftSize = 1024;
+        ctx.createMediaStreamSource(stream).connect(analyser);
+        const buf = new Uint8Array(analyser.fftSize);
+        timer = setInterval(() => {
+          analyser.getByteTimeDomainData(buf);
+          let sum = 0; for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; sum += v * v; }
+          loud = Math.sqrt(sum / buf.length) > 0.06 ? loud + 1 : 0;
+          if (loud >= 4) { clearInterval(timer); stopSpeaking(); startListeningRef.current(); }   // ~0.3 s of speech
+        }, 80);
+      } catch (e) { /* no microphone access: the user can still tap the mic to interrupt */ }
+    })();
+    return () => { cancelled = true; clearInterval(timer); stream?.getTracks().forEach(t => t.stop()); };
+  }, [handsFree, isSpeaking]);
 
   const stopSpeaking = () => {
     if (audioRef.current) { audioRef.current.pause(); audioRef.current = null; }
     if (window.speechSynthesis) window.speechSynthesis.cancel();
     setIsSpeaking(false);
   };
+
+  // In conversation mode, go back to listening once the assistant has finished.
+  const listenAgain = () => { if (handsFreeRef.current) setTimeout(() => startListeningRef.current(), 350); };
 
   const speak = async (text) => {
     stopSpeaking();
@@ -1213,7 +1245,7 @@ const VoiceAssistant = ({ onToast }) => {
       const url = URL.createObjectURL(await res.blob());
       const audio = new Audio(url);
       audioRef.current = audio;
-      audio.onended = () => { setIsSpeaking(false); URL.revokeObjectURL(url); };
+      audio.onended = () => { setIsSpeaking(false); URL.revokeObjectURL(url); listenAgain(); };
       audio.onerror = () => setIsSpeaking(false);
       await audio.play();
     } catch (err) {
@@ -1221,7 +1253,7 @@ const VoiceAssistant = ({ onToast }) => {
       if (!window.speechSynthesis) { setIsSpeaking(false); return; }
       const u = new SpeechSynthesisUtterance(text);
       u.lang = SPEECH_LOCALES[languageRef.current] || 'en-US';
-      u.onend = () => setIsSpeaking(false);
+      u.onend = () => { setIsSpeaking(false); listenAgain(); };
       u.onerror = () => setIsSpeaking(false);
       window.speechSynthesis.speak(u);
     }
@@ -1239,16 +1271,22 @@ const VoiceAssistant = ({ onToast }) => {
       const response = await api.post('/api/llm/chat', { question, messages: history });
       if (!response.success) throw new Error(response.error || 'No answer');
       setMessages(prev => [...prev, { id: Date.now() + 1, role: 'assistant', text: response.answer }]);
-      if (speakRepliesRef.current) speak(response.answer);
+      if (speakRepliesRef.current) speak(response.answer); else listenAgain();
     } catch (err) {
       console.error('Assistant error:', err);
       setMessages(prev => [...prev, { id: Date.now() + 1, role: 'assistant', text: 'Sorry, I could not get an answer right now. Please try again.', error: true }]);
+      listenAgain();
     }
     setIsLoading(false);
   };
 
   const toggleListening = () => {
-    if (isListening) { recognitionRef.current?.stop(); return; }
+    if (isListening) { setHandsFree(false); recognitionRef.current?.stop(); return; }
+    startListening();
+  };
+
+  const startListening = () => {
+    if (recognitionRef.current && isListeningRef.current) return;
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) { onToast('Speech recognition is not supported in this browser. Use Chrome or Edge, or type instead.', 'error'); return; }
     stopSpeaking();
@@ -1257,7 +1295,7 @@ const VoiceAssistant = ({ onToast }) => {
     recognition.continuous = false;
     recognition.interimResults = true;
     let finalText = '';
-    recognition.onstart = () => { setIsListening(true); setInput(''); };
+    recognition.onstart = () => { isListeningRef.current = true; setIsListening(true); setInput(''); };
     recognition.onresult = (event) => {
       let interim = '';
       finalText = '';
@@ -1271,12 +1309,19 @@ const VoiceAssistant = ({ onToast }) => {
       if (event.error !== 'no-speech' && event.error !== 'aborted') onToast(`Microphone error: ${event.error}`, 'error');
     };
     recognition.onend = () => {
+      isListeningRef.current = false;
       setIsListening(false);
-      if (finalText.trim()) send(finalText);
+      if (finalText.trim()) { emptyTurns.current = 0; send(finalText); return; }
+      // Nothing heard: in conversation mode try again, but give up after a few silent rounds.
+      if (handsFreeRef.current) {
+        if (++emptyTurns.current >= 4) { setHandsFree(false); onToast('Conversation mode paused because I did not hear anything', 'info'); }
+        else setTimeout(() => startListeningRef.current(), 400);
+      }
     };
     recognitionRef.current = recognition;
-    recognition.start();
+    try { recognition.start(); } catch (e) { isListeningRef.current = false; }
   };
+  startListeningRef.current = startListening;
 
   const clearChat = () => { stopSpeaking(); setMessages([]); setInput(''); };
 
@@ -1327,9 +1372,14 @@ const VoiceAssistant = ({ onToast }) => {
         <button onClick={() => send(input)} disabled={!input.trim() || isLoading} className="h-14 px-5 bg-teal hover:bg-tealDark text-white rounded-2xl font-medium text-sm transition-colors disabled:opacity-50">Send</button>
       </div>
       <div className="flex items-center justify-between mt-2 text-xs text-charcoalLight">
-        <label className="flex items-center gap-2 cursor-pointer select-none">
-          <input type="checkbox" checked={speakReplies} onChange={(e) => setSpeakReplies(e.target.checked)} className="accent-teal" /> Speak replies
-        </label>
+        <div className="flex items-center gap-4">
+          <label className="flex items-center gap-2 cursor-pointer select-none">
+            <input type="checkbox" checked={speakReplies} onChange={(e) => setSpeakReplies(e.target.checked)} className="accent-teal" /> Speak replies
+          </label>
+          <label className="flex items-center gap-2 cursor-pointer select-none" title="Keeps listening, answers out loud, and lets you interrupt by talking. Headphones work best.">
+            <input type="checkbox" checked={handsFree} onChange={(e) => setHandsFree(e.target.checked)} className="accent-teal" /> Conversation mode <span className="text-[11px] opacity-70">(talk over it to interrupt, use headphones)</span>
+          </label>
+        </div>
         <div className="flex items-center gap-3">
           {isSpeaking && <button onClick={stopSpeaking} className="text-red-500 font-medium hover:underline">Stop speaking</button>}
           {messages.length > 0 && <button onClick={clearChat} className="hover:text-charcoal hover:underline">Clear chat</button>}
