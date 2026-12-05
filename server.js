@@ -3,6 +3,7 @@ const cors = require('cors');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 const { v4: uuidv4 } = require('uuid');
 
 // Try to load OpenAI if available, otherwise use fallback
@@ -25,16 +26,25 @@ app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
 // Ensure uploads directory exists
-const uploadsDir = path.join(__dirname, 'tmp', 'uploads');
-const recordingsDir = path.join(__dirname, 'tmp', 'recordings');
-if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
-if (!fs.existsSync(recordingsDir)) fs.mkdirSync(recordingsDir, { recursive: true });
+// Serverless platforms (e.g. Vercel) have a read-only project directory,
+// so use the OS temp dir there.
+const dataRoot = process.env.VERCEL ? path.join(os.tmpdir(), 'vento') : path.join(__dirname, 'tmp');
+const uploadsDir = path.join(dataRoot, 'uploads');
+const recordingsDir = path.join(dataRoot, 'recordings');
+for (const dir of [uploadsDir, recordingsDir]) {
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+  } catch (e) {
+    console.warn(`Could not create ${dir}: ${e.message}`);
+  }
+}
 
 // Serve static files
 app.use('/uploads', express.static(uploadsDir));
 app.use('/recordings', express.static(recordingsDir));
 app.use(express.static(path.join(__dirname, 'public')));
-app.use(express.static(path.join(__dirname))); // also serve from root
+
+const MAX_TEXT_LENGTH = 5000;
 
 // In-memory storage (replace with database in production)
 let recordings = [];
@@ -65,8 +75,11 @@ const upload = multer({
 app.post('/api/tts/generate', (req, res) => {
   const { text, language, voice, voiceName } = req.body;
 
-  if (!text || !text.trim()) {
+  if (typeof text !== 'string' || !text.trim()) {
     return res.status(400).json({ error: 'Text is required' });
+  }
+  if (text.length > MAX_TEXT_LENGTH) {
+    return res.status(400).json({ error: `Text must be ${MAX_TEXT_LENGTH} characters or fewer` });
   }
 
   const id = uuidv4();
@@ -82,7 +95,7 @@ app.post('/api/tts/generate', (req, res) => {
     language: language || 'en',
     voice: voiceName || 'Default',
     duration: `${Math.floor(duration / 60)}:${(duration % 60).toString().padStart(2, '0')}`,
-    audioUrl: `/api/recordings/${id}.wav`,
+    audioUrl: null, // synthesis happens in the browser via the Web Speech API
     thumbnail: 'wave',
     createdAt: Date.now()
   };
@@ -126,10 +139,13 @@ app.get('/api/recordings/:id', (req, res) => {
 
 app.put('/api/recordings/:id', (req, res) => {
   const { title } = req.body;
+  if (title !== undefined && (typeof title !== 'string' || title.length > 200)) {
+    return res.status(400).json({ error: 'Title must be a string up to 200 characters' });
+  }
   const idx = recordings.findIndex(r => r.id === req.params.id);
   if (idx === -1) return res.status(404).json({ error: 'Recording not found' });
 
-  recordings[idx] = { ...recordings[idx], title: title || recordings[idx].title };
+  recordings[idx] = { ...recordings[idx], title: (title && title.trim()) || recordings[idx].title };
   res.json({ success: true, recording: recordings[idx] });
 });
 
@@ -139,17 +155,6 @@ app.delete('/api/recordings/:id', (req, res) => {
 
   recordings.splice(idx, 1);
   res.json({ success: true, message: 'Recording deleted' });
-});
-
-// ============================================
-// AUDIO STREAMING (mock - returns placeholder)
-// ============================================
-app.get('/api/recordings/:filename', (req, res) => {
-  // In production, serve actual generated files
-  // For now, return a small placeholder audio
-  const placeholder = Buffer.alloc(1024, 0);
-  res.setHeader('Content-Type', 'audio/wav');
-  res.send(placeholder);
 });
 
 // ============================================
@@ -202,7 +207,7 @@ app.get('/api/voices/:language', (req, res) => {
 app.post('/api/llm/chat', async (req, res) => {
   const { question } = req.body;
 
-  if (!question || !question.trim()) {
+  if (typeof question !== 'string' || !question.trim()) {
     return res.status(400).json({ error: 'Question is required' });
   }
 
@@ -228,22 +233,22 @@ app.post('/api/llm/chat', async (req, res) => {
     const q = question.toLowerCase().trim();
     let answer;
 
-    if (q.includes('hello') || q.includes('hi') || q.includes('hey')) {
-      answer = 'Hello! How can I help you today?';
-    } else if (q.includes('how are you')) {
+    if (q.includes('how are you')) {
       answer = 'I am doing great, thank you for asking! How about you?';
+    } else if (/\b(hello|hi|hey)\b/.test(q)) {
+      answer = 'Hello! How can I help you today?';
     } else if (q.includes('what is your name') || q.includes('who are you')) {
       answer = 'My name is Vento Assistant, your personal voice assistant!';
-    } else if (q.includes('time')) {
+    } else if (/\btime\b/.test(q)) {
       const now = new Date();
       answer = `The current time is ${now.toLocaleTimeString()}`;
-    } else if (q.includes('date')) {
+    } else if (/\b(date|day)\b/.test(q)) {
       const now = new Date();
       answer = `Today is ${now.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}`;
     } else if (q.includes('vento') || q.includes('what can you do')) {
       answer = 'I can help you with text to speech, scanning text from images, and answering your questions!';
     } else {
-      answer = `That's an interesting question! I'm still learning, but here's what I think: ${question}. I hope that helps!`;
+      answer = "I can only answer a few simple questions right now. Add an OpenAI API key to the server to unlock full answers.";
     }
 
     res.json({
@@ -268,13 +273,10 @@ app.get('/api/health', (req, res) => {
 // ============================================
 // START SERVER
 // ============================================
-app.listen(PORT, () => {
-  console.log(`Vento Backend running on http://localhost:${PORT}`);
-  console.log(`API endpoints:`);
-  console.log(`  POST /api/tts/generate`);
-  console.log(`  GET  /api/recordings`);
-  console.log(`  GET  /api/languages`);
-  console.log(`  GET  /api/health`);
-});
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log(`Vento Backend running on http://localhost:${PORT}`);
+  });
+}
 
 module.exports = app;
