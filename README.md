@@ -64,7 +64,14 @@ vento/
 npm install
 ```
 
-### 2. Start the server
+### 2. Add your free Google key
+
+Voices are generated with Google Gemini text-to-speech (male and female voices, MP3/WAV/OGG/M4A/MP4 downloads).
+
+1. Create a free key at https://aistudio.google.com/apikey
+2. Copy `.env.example` to `.env` and paste the key after `GEMINI_API_KEY=`
+
+### 3. Start the server
 
 **Option A — One click (Windows):**
 Double-click `start.bat`
@@ -81,7 +88,7 @@ npm start
 npm run dev
 ```
 
-### 3. Open the app
+### 4. Open the app
 
 Navigate to: **http://localhost:3001**
 
@@ -93,7 +100,9 @@ Navigate to: **http://localhost:3001**
 
 | Method | Endpoint            | Description                                   |
 | ------ | ------------------- | --------------------------------------------- |
-| `POST` | `/api/tts/generate` | Queue a TTS generation and save to recordings |
+| `POST` | `/api/tts/synthesize` | Generate speech (WAV) with a Gemini voice (`text`, `voice`, `speed`) |
+| `POST` | `/api/convert?format=` | Convert a WAV body to `mp3`, `ogg`, `m4a`, `wav` or `mp4` |
+| `POST` | `/api/tts/generate` | Save a TTS entry to recordings |
 
 **Request body:**
 

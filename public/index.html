@@ -119,22 +119,14 @@ const LANGUAGES = [
   { code: 'it', name: 'Italian', flag: '🇮🇹' }, { code: 'tr', name: 'Turkish', flag: '🇹🇷' },
 ];
 
-const VOICES = {
-  en: [{ id: 'en-m-1', name: 'James', gender: 'Male' }, { id: 'en-f-1', name: 'Sarah', gender: 'Female' }, { id: 'en-n-1', name: 'Alex', gender: 'Neutral' }],
-  ur: [{ id: 'ur-m-1', name: 'Ahmed', gender: 'Male' }, { id: 'ur-f-1', name: 'Ayesha', gender: 'Female' }],
-  ar: [{ id: 'ar-m-1', name: 'Omar', gender: 'Male' }, { id: 'ar-f-1', name: 'Layla', gender: 'Female' }],
-  hi: [{ id: 'hi-m-1', name: 'Raj', gender: 'Male' }, { id: 'hi-f-1', name: 'Priya', gender: 'Female' }],
-  es: [{ id: 'es-m-1', name: 'Carlos', gender: 'Male' }, { id: 'es-f-1', name: 'Maria', gender: 'Female' }],
-  fr: [{ id: 'fr-m-1', name: 'Pierre', gender: 'Male' }, { id: 'fr-f-1', name: 'Sophie', gender: 'Female' }],
-  de: [{ id: 'de-m-1', name: 'Hans', gender: 'Male' }, { id: 'de-f-1', name: 'Anna', gender: 'Female' }],
-  zh: [{ id: 'zh-m-1', name: 'Li Wei', gender: 'Male' }, { id: 'zh-f-1', name: 'Mei', gender: 'Female' }],
-  ja: [{ id: 'ja-m-1', name: 'Takeshi', gender: 'Male' }, { id: 'ja-f-1', name: 'Yuki', gender: 'Female' }],
-  ko: [{ id: 'ko-m-1', name: 'Minho', gender: 'Male' }, { id: 'ko-f-1', name: 'Jiyeon', gender: 'Female' }],
-  pt: [{ id: 'pt-m-1', name: 'João', gender: 'Male' }, { id: 'pt-f-1', name: 'Ana', gender: 'Female' }],
-  ru: [{ id: 'ru-m-1', name: 'Dmitri', gender: 'Male' }, { id: 'ru-f-1', name: 'Natasha', gender: 'Female' }],
-  it: [{ id: 'it-m-1', name: 'Marco', gender: 'Male' }, { id: 'it-f-1', name: 'Giulia', gender: 'Female' }],
-  tr: [{ id: 'tr-m-1', name: 'Mehmet', gender: 'Male' }, { id: 'tr-f-1', name: 'Ayşe', gender: 'Female' }],
-};
+// Same four Gemini voices work for every language (language is auto-detected from the text).
+const GEMINI_VOICES = [
+  { id: 'Kore', name: 'Kore (Female)', gender: 'Female' },
+  { id: 'Aoede', name: 'Aoede (Female)', gender: 'Female' },
+  { id: 'Charon', name: 'Charon (Male)', gender: 'Male' },
+  { id: 'Puck', name: 'Puck (Male)', gender: 'Male' },
+];
+const VOICES = Object.fromEntries(["en", "ur", "ar", "hi", "es", "fr", "de", "zh", "ja", "ko", "pt", "ru", "it", "tr"].map(c => [c, GEMINI_VOICES]));
 
 const ACCENTS = [
   { code: 'en-us', name: 'English (US)', language: 'en' }, { code: 'en-uk', name: 'English (UK)', language: 'en' },
@@ -469,11 +461,11 @@ const AudioPlayer = ({ audioUrl, text, language, onEnded, compact }) => {
     if (isPlaying) {
       stopSpeech();
     } else {
-      if (text) {
-        speakText();
-      } else if (audioRef.current) {
+      if (audioUrl && audioRef.current) {
         audioRef.current.play();
         setIsPlaying(true);
+      } else if (text) {
+        speakText();
       }
     }
   };
@@ -500,7 +492,7 @@ const AudioPlayer = ({ audioUrl, text, language, onEnded, compact }) => {
     const x = e.clientX - rect.left;
     const pct = x / rect.width;
     setProgress(pct * 100);
-    if (audioRef.current && !text) {
+    if (audioRef.current && audioUrl) {
       audioRef.current.currentTime = pct * audioRef.current.duration;
     }
   };
@@ -540,7 +532,7 @@ const AudioPlayer = ({ audioUrl, text, language, onEnded, compact }) => {
 };
 
 // ============================================
-// TEXT TO SPEECH (WORKING with Web Speech API)
+// TEXT TO SPEECH (server-side Gemini voices)
 // ============================================
 const TextToSpeech = ({ onSave, onToast }) => {
   const [text, setText] = useState('');
@@ -548,25 +540,12 @@ const TextToSpeech = ({ onSave, onToast }) => {
   const [voice, setVoice] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
   const [generatedAudio, setGeneratedAudio] = useState(null);
-  const [isSpeaking, setIsSpeaking] = useState(false);
-  const [systemVoices, setSystemVoices] = useState([]);
+  const [audioBlob, setAudioBlob] = useState(null);
+  const [speed, setSpeed] = useState('normal');
+  const [showDownloadMenu, setShowDownloadMenu] = useState(false);
+  const [isConverting, setIsConverting] = useState(false);
   const maxChars = 5000;
   const voices = VOICES[language] || [];
-
-  // Load system voices when they become available
-  useEffect(() => {
-    const loadVoices = () => {
-      const voices = window.speechSynthesis.getVoices();
-      setSystemVoices(voices);
-    };
-
-    loadVoices();
-    window.speechSynthesis.onvoiceschanged = loadVoices;
-    
-    return () => {
-      window.speechSynthesis.onvoiceschanged = null;
-    };
-  }, []);
 
   useEffect(() => {
     if (voices.length > 0) {
@@ -579,143 +558,90 @@ const TextToSpeech = ({ onSave, onToast }) => {
     }
   }, [language, voices]);
 
-  // Restart speech synthesis immediately when language or voice options are changed
-  useEffect(() => {
-    if (isSpeaking && text.trim()) {
-      speakText();
-    }
-  }, [language, voice]);
-
   const handleTextChange = (e) => { 
     const val = e.target.value; 
     if (val.length <= maxChars) setText(val); 
     else onToast('Character limit reached (5000 max)', 'warning'); 
   };
 
-  // REAL TTS using Web Speech API
-  const speakText = () => {
-    if (!text.trim()) { onToast('Please enter some text first', 'error'); return; }
-    if (!window.speechSynthesis) { onToast('Speech synthesis not supported in this browser', 'error'); return; }
-
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-
-    // Better language to locale map with proper accents
-    const langToLocaleMap = {
-      en: 'en-US',
-      ur: 'ur-PK',
-      ar: 'ar-SA',
-      hi: 'hi-IN',
-      es: 'es-ES',
-      fr: 'fr-FR',
-      de: 'de-DE',
-      zh: 'zh-CN',
-      ja: 'ja-JP',
-      ko: 'ko-KR',
-      pt: 'pt-PT',
-      ru: 'ru-RU',
-      it: 'it-IT',
-      tr: 'tr-TR'
-    };
-    utterance.lang = langToLocaleMap[language] || 'en-US';
-    utterance.rate = 1;
-    utterance.pitch = 1;
-
-    // Try to set voice gender with proper accent matching
+  const saveLocalRecording = (audioUrl) => {
     const selectedVoice = voices.find(v => v.id === voice);
-    if (selectedVoice && systemVoices.length > 0) {
-      const genderFilter = selectedVoice.gender.toLowerCase();
-      const targetLang = utterance.lang.toLowerCase();
-      
-      // First try exact locale match
-      let matchingVoices = systemVoices.filter(v => v.lang.toLowerCase() === targetLang);
-      
-      // If no exact match, try language prefix
-      if (matchingVoices.length === 0) {
-        const langPrefix = targetLang.split('-')[0];
-        matchingVoices = systemVoices.filter(v => v.lang.toLowerCase().startsWith(langPrefix));
-      }
-      
-      // If still nothing, use all voices
-      if (matchingVoices.length === 0) {
-        matchingVoices = [...systemVoices];
-      }
-
-      let finalVoice = null;
-      if (genderFilter === 'female') {
-        finalVoice = matchingVoices.find(v => isSystemVoiceFemale(v.name));
-        if (!finalVoice) finalVoice = matchingVoices[0];
-      } else if (genderFilter === 'male') {
-        finalVoice = matchingVoices.find(v => isSystemVoiceMale(v.name));
-        if (!finalVoice) finalVoice = matchingVoices[0];
-      } else {
-        finalVoice = matchingVoices[0];
-      }
-      
-      if (finalVoice) utterance.voice = finalVoice;
-    }
-
-    utterance.onstart = () => setIsSpeaking(true);
-    utterance.onend = () => { setIsSpeaking(false); onToast('Speech finished', 'info'); };
-    utterance.onerror = (e) => { setIsSpeaking(false); console.error('Speech error:', e); };
-
-    window.speechSynthesis.speak(utterance);
-    setGeneratedAudio('speech-active');
-    onToast('Speaking...', 'info');
+    const selectedLang = LANGUAGES.find(l => l.code === language);
+    onSave({
+      id: Date.now(),
+      title: text.slice(0, 50) + (text.length > 50 ? '...' : ''),
+      text,
+      date: new Date().toISOString(),
+      feature: 'Text to Speech',
+      language: selectedLang?.name || language,
+      voice: selectedVoice?.name || 'Default',
+      duration: `${Math.floor(text.length / 900)}:${Math.floor((text.length % 900) / 15).toString().padStart(2, '0')}`,
+      audioUrl,
+      thumbnail: 'wave',
+    });
   };
 
-  const stopSpeech = () => {
-    if (window.speechSynthesis) window.speechSynthesis.cancel();
-    setIsSpeaking(false);
-  };
-
+  // Generates real audio on the server. Nothing plays automatically.
   const generateAndSave = async () => {
     if (!text.trim()) { onToast('Please enter some text first', 'error'); return; }
     setIsGenerating(true);
+    setShowDownloadMenu(false);
 
     try {
-      // Call backend API
-      const selectedVoice = voices.find(v => v.id === voice);
-      const response = await api.post('/api/tts/generate', {
-        text,
-        language,
-        voice,
-        voiceName: selectedVoice?.name || 'Default'
+      const res = await fetch(`${API_BASE}/api/tts/synthesize`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, voice, speed })
       });
-
-      if (response.success) {
-        onSave(response.recording);
-        setGeneratedAudio('speech-active');
-        onToast('Audio generated and saved!', 'success');
-
-        // Also speak it
-        speakText();
-      } else {
-        onToast(response.error || 'Generation failed', 'error');
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw Object.assign(new Error(err.error || 'Generation failed'), { code: err.code });
       }
+      const blob = await res.blob();
+      if (generatedAudio) URL.revokeObjectURL(generatedAudio);
+      const url = URL.createObjectURL(blob);
+      setAudioBlob(blob);
+      setGeneratedAudio(url);
+      saveLocalRecording(url);
+      onToast('Voice generated! Press play or download it.', 'success');
     } catch (err) {
       console.error(err);
-      // Fallback: save locally
-      const selectedVoice = voices.find(v => v.id === voice);
-      const selectedLang = LANGUAGES.find(l => l.code === language);
-      const recording = {
-        id: Date.now(),
-        title: text.slice(0, 50) + (text.length > 50 ? '...' : ''),
-        text,
-        date: new Date().toISOString(),
-        feature: 'Text to Speech',
-        language: selectedLang?.name || language,
-        voice: selectedVoice?.name || 'Default',
-        duration: `${Math.floor(text.length / 900)}:${Math.floor((text.length % 900) / 15).toString().padStart(2, '0')}`,
-        audioUrl: null,
-        thumbnail: 'wave',
-      };
-      onSave(recording);
-      onToast('Saved locally (backend unavailable)', 'warning');
-      speakText();
+      if (err.code === 'NO_API_KEY') {
+        onToast('Server has no GEMINI_API_KEY set. See README.', 'error');
+      } else {
+        onToast(err.message || 'Generation failed', 'error');
+      }
     }
 
     setIsGenerating(false);
+  };
+
+  const downloadAs = async (format) => {
+    if (!audioBlob) return;
+    setShowDownloadMenu(false);
+    try {
+      let out = audioBlob;
+      if (format !== 'wav') {
+        setIsConverting(true);
+        const res = await fetch(`${API_BASE}/api/convert?format=${format}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'audio/wav' },
+          body: audioBlob
+        });
+        if (!res.ok) throw new Error('Conversion failed');
+        out = await res.blob();
+      }
+      const url = URL.createObjectURL(out);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `vento-voice.${format}`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      onToast(`Downloaded ${format.toUpperCase()}`, 'success');
+    } catch (err) {
+      onToast(err.message || 'Download failed', 'error');
+    }
+    setIsConverting(false);
   };
 
   const [showOCR, setShowOCR] = useState(false);
@@ -743,31 +669,36 @@ const TextToSpeech = ({ onSave, onToast }) => {
           <SearchableDropdown options={LANGUAGES} value={language} onChange={setLanguage} placeholder="Select language" label="Language" icon={Icons.Globe} />
           <SearchableDropdown options={voices.map(v => ({ ...v, code: v.id }))} value={voice} onChange={setVoice} placeholder="Select voice" label="Voice" icon={Icons.Volume2} />
         </div>
+        <div className="mb-6">
+          <label className="block text-[13px] font-semibold text-charcoal mb-1.5">Speed</label>
+          <div className="inline-flex border-2 border-sandDark rounded-xl overflow-hidden">
+            {[['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']].map(([val, label]) => (
+              <button key={val} onClick={() => setSpeed(val)} className={`px-4 py-2 text-sm font-medium transition-colors ${speed === val ? 'bg-teal text-white' : 'text-charcoal hover:bg-sand'}`}>{label}</button>
+            ))}
+          </div>
+        </div>
         <div className="flex flex-wrap gap-3">
           <button onClick={generateAndSave} disabled={isGenerating} className="flex items-center gap-2 px-6 py-3 bg-teal hover:bg-tealDark text-white rounded-xl font-medium text-sm transition-colors disabled:opacity-50">
             {isGenerating ? <><Icons.Loader s={18} /> Generating...</> : <><Icons.Sparkles s={18} /> Generate & Save</>}
           </button>
           <button onClick={() => setShowOCR(true)} className="flex items-center gap-2 px-6 py-3 bg-lavender hover:bg-lavenderLight text-charcoal rounded-xl font-medium text-sm transition-colors"><Icons.Camera s={18} /> Scan Text</button>
-          <button onClick={isSpeaking ? stopSpeech : speakText} className={`flex items-center gap-2 px-6 py-3 rounded-xl font-medium text-sm transition-colors ${isSpeaking ? 'bg-red-500 hover:bg-red-600 text-white' : 'bg-accent hover:bg-accent/90 text-white'}`}>
-            {isSpeaking ? <><Icons.Square s={18} /> Stop</> : <><Icons.Play s={18} /> Preview</>}
-          </button>
         </div>
       </div>
       {generatedAudio && (
         <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-6 animate-fadeIn">
-          <h3 className="text-sm font-semibold text-charcoal mb-3">Preview</h3>
-          <AudioPlayer text={text} language={language} />
-          <div className="mt-4 flex gap-3">
-            <button onClick={() => { 
-              const blob = new Blob([text], { type: 'text/plain' }); 
-              const url = URL.createObjectURL(blob); 
-              const a = document.createElement('a'); 
-              a.href = url; 
-              a.download = 'vento-tts.txt'; 
-              a.click(); 
-            }} className="flex items-center gap-2 px-4 py-2.5 border-2 border-teal text-teal hover:bg-teal hover:text-white rounded-xl text-sm font-medium transition-colors">
-              <Icons.Download s={16} /> Download Text
+          <h3 className="text-sm font-semibold text-charcoal mb-3">Your voice</h3>
+          <AudioPlayer audioUrl={generatedAudio} text={text} language={language} />
+          <div className="mt-4 relative inline-block">
+            <button onClick={() => setShowDownloadMenu(o => !o)} disabled={isConverting} className="flex items-center gap-2 px-4 py-2.5 border-2 border-teal text-teal hover:bg-teal hover:text-white rounded-xl text-sm font-medium transition-colors disabled:opacity-50">
+              {isConverting ? <><Icons.Loader s={16} /> Converting...</> : <><Icons.Download s={16} /> Download</>}
             </button>
+            {showDownloadMenu && (
+              <div className="absolute left-0 top-full mt-2 z-20 bg-warmWhite border-2 border-sandDark rounded-xl shadow-lg overflow-hidden min-w-[160px]">
+                {[['mp3', 'MP3 (audio)'], ['wav', 'WAV (lossless)'], ['ogg', 'OGG'], ['m4a', 'M4A (AAC)'], ['mp4', 'MP4 (video)']].map(([fmt, label]) => (
+                  <button key={fmt} onClick={() => downloadAs(fmt)} className="block w-full text-left px-4 py-2.5 text-sm text-charcoal hover:bg-sand transition-colors">{label}</button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}

@@ -1,4 +1,8 @@
+try { process.loadEnvFile(); } catch (e) { /* no .env file, use real environment */ }
+
 const express = require('express');
+const { spawn } = require('child_process');
+const ffmpegPath = require('ffmpeg-static');
 const cors = require('cors');
 const multer = require('multer');
 const path = require('path');
@@ -158,6 +162,170 @@ app.delete('/api/recordings/:id', (req, res) => {
 });
 
 // ============================================
+// REAL TTS (Google Gemini) + FORMAT CONVERSION
+// ============================================
+// Gemini prebuilt voices. Google does not document genders, so these are the
+// commonly reported ones; each language gets two male and two female options.
+const GEMINI_VOICES = [
+  { id: 'Kore', name: 'Kore', gender: 'Female' },
+  { id: 'Aoede', name: 'Aoede', gender: 'Female' },
+  { id: 'Charon', name: 'Charon', gender: 'Male' },
+  { id: 'Puck', name: 'Puck', gender: 'Male' },
+];
+
+const GEMINI_TTS_MODEL = process.env.GEMINI_TTS_MODEL || 'gemini-3.8-flash-tts';
+const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
+const VOICE_IDS = new Set(GEMINI_VOICES.map(v => v.id));
+const SPEED_STYLE = { slow: 'speaking slowly', normal: '', fast: 'speaking rapidly' };
+
+// Wrap raw 16-bit mono PCM in a WAV container.
+function pcmToWav(pcm, sampleRate = 24000) {
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + pcm.length, 4);
+  header.write('WAVEfmt ', 8);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(sampleRate * 2, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([header, pcm]);
+}
+
+async function geminiFetch(url, body) {
+  const r = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
+    body: JSON.stringify(body)
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const err = new Error(data?.error?.message || `Gemini request failed (${r.status})`);
+    err.status = r.status;
+    throw err;
+  }
+  return data;
+}
+
+// Finds the first base64 audio payload anywhere in a response object.
+function findAudio(node) {
+  if (!node || typeof node !== 'object') return null;
+  if (typeof node.data === 'string' && node.data.length > 100 &&
+      (node.type === 'audio' || /audio|l16|pcm|wav/i.test(node.mime_type || node.mimeType || ''))) {
+    return { data: node.data, mime: node.mime_type || node.mimeType || '' };
+  }
+  for (const v of Object.values(node)) {
+    const found = findAudio(v);
+    if (found) return found;
+  }
+  return null;
+}
+
+async function synthesizeWithGemini(text, voice, speed) {
+  const style = SPEED_STYLE[speed] || '';
+  let data;
+  try {
+    // Current Interactions API
+    data = await geminiFetch(`${GEMINI_BASE}/interactions`, {
+      model: GEMINI_TTS_MODEL,
+      input: [{ type: 'user_input', content: [{
+        type: 'text', text,
+        ...(style && { annotations: [{ type: 'speech_metadata', style }] })
+      }] }],
+      response_format: { type: 'audio' },
+      generation_config: { speech_config: [{ voice }] }
+    });
+  } catch (e) {
+    if (e.status !== 404 && e.status !== 400) throw e;
+    // Older generateContent shape
+    data = await geminiFetch(`${GEMINI_BASE}/models/${GEMINI_TTS_MODEL}:generateContent`, {
+      contents: [{ parts: [{ text: style ? `Say ${style}: ${text}` : text }] }],
+      generationConfig: {
+        responseModalities: ['AUDIO'],
+        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } }
+      }
+    });
+  }
+  const audio = findAudio(data);
+  if (!audio) throw new Error('Gemini returned no audio');
+  const bytes = Buffer.from(audio.data, 'base64');
+  // Already a WAV, or raw PCM that still needs a header.
+  return bytes.subarray(0, 4).toString() === 'RIFF' ? bytes : pcmToWav(bytes);
+}
+
+app.post('/api/tts/synthesize', async (req, res) => {
+  const { text, voice, speed } = req.body;
+
+  if (typeof text !== 'string' || !text.trim()) {
+    return res.status(400).json({ error: 'Text is required' });
+  }
+  if (text.length > MAX_TEXT_LENGTH) {
+    return res.status(400).json({ error: `Text must be ${MAX_TEXT_LENGTH} characters or fewer` });
+  }
+  if (!process.env.GEMINI_API_KEY) {
+    return res.status(503).json({ error: 'GEMINI_API_KEY is not set on the server', code: 'NO_API_KEY' });
+  }
+  const voiceId = VOICE_IDS.has(voice) ? voice : 'Kore';
+
+  try {
+    const wav = await synthesizeWithGemini(text, voiceId, speed);
+    res.setHeader('Content-Type', 'audio/wav');
+    res.send(wav);
+  } catch (error) {
+    console.error('TTS error:', error.message);
+    const status = error.status === 429 ? 429 : 502;
+    res.status(status).json({
+      error: status === 429 ? 'Voice quota reached, try again in a minute' : 'Voice generation failed'
+    });
+  }
+});
+
+// Convert a WAV upload into mp3 / ogg / m4a / wav / mp4.
+const FORMATS = {
+  mp3: { args: ['-codec:a', 'libmp3lame', '-q:a', '2', '-f', 'mp3'], type: 'audio/mpeg' },
+  ogg: { args: ['-codec:a', 'libvorbis', '-q:a', '5', '-f', 'ogg'], type: 'audio/ogg' },
+  m4a: { args: ['-codec:a', 'aac', '-b:a', '192k', '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4'], type: 'audio/mp4' },
+  wav: { args: ['-f', 'wav'], type: 'audio/wav' },
+  mp4: {
+    // Audio plus a plain dark video track so players that need video accept it.
+    video: true,
+    args: ['-c:v', 'libx264', '-tune', 'stillimage', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k',
+      '-shortest', '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4'],
+    type: 'video/mp4'
+  }
+};
+
+app.post('/api/convert', express.raw({ type: ['audio/*', 'application/octet-stream'], limit: '50mb' }), (req, res) => {
+  const fmt = FORMATS[req.query.format];
+  if (!fmt) return res.status(400).json({ error: 'Unsupported format' });
+  if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'Audio body is required' });
+  if (!ffmpegPath) return res.status(501).json({ error: 'ffmpeg is not available on this server' });
+
+  const args = ['-hide_banner', '-loglevel', 'error', '-i', 'pipe:0'];
+  if (fmt.video) args.push('-f', 'lavfi', '-i', 'color=c=0x111827:s=640x360:r=2');
+  args.push(...fmt.args, 'pipe:1');
+
+  const ff = spawn(ffmpegPath, args);
+  const chunks = [];
+  let failed = false;
+  ff.stdout.on('data', c => chunks.push(c));
+  ff.stderr.on('data', d => console.error('ffmpeg:', d.toString().trim()));
+  ff.stdin.on('error', () => {});
+  ff.on('error', () => { failed = true; res.status(500).json({ error: 'Conversion failed' }); });
+  ff.on('close', code => {
+    if (failed || res.headersSent) return;
+    if (code !== 0) return res.status(500).json({ error: 'Conversion failed' });
+    res.setHeader('Content-Type', fmt.type);
+    res.send(Buffer.concat(chunks));
+  });
+  ff.stdin.end(req.body);
+});
+
+// ============================================
 // LANGUAGES & VOICES
 // ============================================
 app.get('/api/languages', (req, res) => {
@@ -182,23 +350,7 @@ app.get('/api/languages', (req, res) => {
 });
 
 app.get('/api/voices/:language', (req, res) => {
-  const voicesMap = {
-    en: [{ id: 'en-m-1', name: 'James', gender: 'Male' }, { id: 'en-f-1', name: 'Sarah', gender: 'Female' }, { id: 'en-n-1', name: 'Alex', gender: 'Neutral' }],
-    ur: [{ id: 'ur-m-1', name: 'Ahmed', gender: 'Male' }, { id: 'ur-f-1', name: 'Ayesha', gender: 'Female' }],
-    ar: [{ id: 'ar-m-1', name: 'Omar', gender: 'Male' }, { id: 'ar-f-1', name: 'Layla', gender: 'Female' }],
-    hi: [{ id: 'hi-m-1', name: 'Raj', gender: 'Male' }, { id: 'hi-f-1', name: 'Priya', gender: 'Female' }],
-    es: [{ id: 'es-m-1', name: 'Carlos', gender: 'Male' }, { id: 'es-f-1', name: 'Maria', gender: 'Female' }],
-    fr: [{ id: 'fr-m-1', name: 'Pierre', gender: 'Male' }, { id: 'fr-f-1', name: 'Sophie', gender: 'Female' }],
-    de: [{ id: 'de-m-1', name: 'Hans', gender: 'Male' }, { id: 'de-f-1', name: 'Anna', gender: 'Female' }],
-    zh: [{ id: 'zh-m-1', name: 'Li Wei', gender: 'Male' }, { id: 'zh-f-1', name: 'Mei', gender: 'Female' }],
-    ja: [{ id: 'ja-m-1', name: 'Takeshi', gender: 'Male' }, { id: 'ja-f-1', name: 'Yuki', gender: 'Female' }],
-    ko: [{ id: 'ko-m-1', name: 'Minho', gender: 'Male' }, { id: 'ko-f-1', name: 'Jiyeon', gender: 'Female' }],
-    pt: [{ id: 'pt-m-1', name: 'João', gender: 'Male' }, { id: 'pt-f-1', name: 'Ana', gender: 'Female' }],
-    ru: [{ id: 'ru-m-1', name: 'Dmitri', gender: 'Male' }, { id: 'ru-f-1', name: 'Natasha', gender: 'Female' }],
-    it: [{ id: 'it-m-1', name: 'Marco', gender: 'Male' }, { id: 'it-f-1', name: 'Giulia', gender: 'Female' }],
-    tr: [{ id: 'tr-m-1', name: 'Mehmet', gender: 'Male' }, { id: 'tr-f-1', name: 'Ayşe', gender: 'Female' }],
-  };
-  res.json({ voices: voicesMap[req.params.language] || [] });
+  res.json({ voices: GEMINI_VOICES });
 });
 
 // ============================================
