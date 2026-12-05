@@ -1394,6 +1394,47 @@ const AudioUtil = {
     }
     return out;
   },
+  // Change duration without changing pitch (WSOLA time stretch). rate 2 = twice as fast.
+  stretch(buf, rate) {
+    if (Math.abs(rate - 1) < 0.001) return AudioUtil.slice(buf, 0, buf.duration);
+    const sr = buf.sampleRate;
+    const N = 2 * Math.round(sr * 0.02);            // ~40 ms frames
+    const Hs = N / 2, tol = Math.round(sr * 0.008);
+    const len = buf.length;
+    if (len < N * 2) return AudioUtil.speed(buf, rate);
+    const outLen = Math.floor(len / rate);
+    const out = AudioUtil.make(buf.numberOfChannels, outLen);
+    const win = new Float32Array(N);
+    for (let i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / N);
+    const ref = buf.getChannelData(0);
+    const chans = Array.from({ length: buf.numberOfChannels }, (_, c) => buf.getChannelData(c));
+    const outs = Array.from({ length: buf.numberOfChannels }, (_, c) => out.getChannelData(c));
+    let prev = 0;
+    for (let k = 0, o = 0; o < outLen; k++, o += Hs) {
+      const ideal = Math.min(len - N, Math.round(o * rate));
+      let pos = ideal;
+      const target = prev + Hs;
+      if (k > 0 && target + Hs <= len) {
+        let best = -Infinity;
+        for (let c = Math.max(0, ideal - tol); c <= Math.min(len - N, ideal + tol); c += 2) {
+          let sum = 0;
+          for (let i = 0; i < Hs; i += 4) sum += ref[c + i] * ref[target + i];
+          if (sum > best) { best = sum; pos = c; }
+        }
+      }
+      for (let c = 0; c < chans.length; c++) {
+        const src = chans[c], dst = outs[c];
+        for (let i = 0; i < N && o + i < outLen; i++) dst[o + i] += src[pos + i] * win[i];
+      }
+      prev = pos;
+    }
+    return out;
+  },
+  // Shift pitch by a number of semitones, keeping the length the same.
+  pitch(buf, semitones) {
+    const f = Math.pow(2, semitones / 12);
+    return AudioUtil.stretch(AudioUtil.speed(buf, f), 1 / f);
+  },
   mix(tracks) {
     const active = tracks.filter(t => !t.muted);
     if (!active.length) return null;
@@ -1689,7 +1730,8 @@ const RecordingStudio = ({ onToast, onSave }) => {
   const doFade = (type) => { if (!needTrack()) return; const d = selTrack.buffer.duration;
     const s = hasRange() ? selection.start : type === 'in' ? 0 : Math.max(0, d - 1.5), e = hasRange() ? selection.end : type === 'in' ? Math.min(d, 1.5) : d;
     updateTrack(selTrack.id, t => ({ ...t, buffer: AudioUtil.fade(t.buffer, s, e, type) })); };
-  const doSpeed = (f) => { if (!needTrack()) return; updateTrack(selTrack.id, t => ({ ...t, buffer: AudioUtil.speed(t.buffer, f) })); setSelection({ start: 0, end: 0 }); };
+  const doSpeed = (f) => { if (!needTrack()) return; updateTrack(selTrack.id, t => ({ ...t, buffer: AudioUtil.stretch(t.buffer, f) })); setSelection({ start: 0, end: 0 }); };
+  const doPitch = (st) => { if (!needTrack()) return; updateTrack(selTrack.id, t => ({ ...t, buffer: AudioUtil.pitch(t.buffer, st) })); };
   const doDelete = (id) => { commit(tracks.filter(t => t.id !== id)); if (selId === id) { setSelId(null); setSelection(null); } };
 
   const addFile = async (file, asMusic) => {
@@ -1777,8 +1819,10 @@ const RecordingStudio = ({ onToast, onSave }) => {
           <Btn onClick={() => doFade('in')}>Fade in</Btn><Btn onClick={() => doFade('out')}>Fade out</Btn>
           <span className="text-xs text-charcoalLight self-center ml-1">Speed:</span>
           {[0.5, 0.75, 1.25, 1.5, 2].map(f => <Btn key={f} onClick={() => doSpeed(f)}>{f}×</Btn>)}
+          <span className="text-xs text-charcoalLight self-center ml-1">Pitch:</span>
+          {[-4, -2, 2, 4].map(st => <Btn key={st} onClick={() => doPitch(st)}>{st > 0 ? '+' : ''}{st}</Btn>)}
         </div>
-        <p className="text-[11px] text-charcoalLight mt-2">Click a waveform to select its track and place the cursor. Drag to select a range. Speed also changes pitch.</p>
+        <p className="text-[11px] text-charcoalLight mt-2">Click a waveform to select its track and place the cursor. Drag to select a range. Speed keeps the pitch; Pitch is in semitones and keeps the length.</p>
       </div>
 
       {/* Tracks */}
