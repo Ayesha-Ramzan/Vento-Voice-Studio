@@ -1,6 +1,6 @@
 @echo off
 echo ==========================================
-echo      VENTO TTS - Quick Start
+echo      VOZLENS - Quick Start
 echo ==========================================
 echo.
 echo Checking Node.js...
@@ -29,7 +29,7 @@ if not exist .env (
     pause
     exit /b 0
 )
-echo Starting Vento Server...
+echo Starting Vozlens Server...
 echo.
 node server.js
 pause

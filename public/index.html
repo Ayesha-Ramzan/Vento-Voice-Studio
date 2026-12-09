@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Vento - Text to Speech</title>
+<title>Vozlens - Text to Speech</title>
 <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
 <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
 <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
@@ -668,7 +668,7 @@ const TextToSpeech = ({ onSave, onToast, initialText = '' }) => {
       const url = URL.createObjectURL(out);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `vento-voice.${format}`;
+      a.download = `vozlens-voice.${format}`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       onToast(`Downloaded ${format.toUpperCase()}`, 'success');
@@ -973,14 +973,14 @@ const buildICS = (medicines, clock) => {
   const pad = (n) => String(n).padStart(2, '0');
   const stamp = (d) => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(d.getHours())}${pad(d.getMinutes())}00`;
   const now = new Date();
-  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Vento//Prescription//EN'];
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Vozlens//Prescription//EN'];
   medicines.filter(m => !m.asNeeded).forEach((m, i) => {
     const every = Math.max(1, Math.floor(Number(m.everyDays)) || 1);
     m.times.forEach(slot => {
       const [h, min] = clock[slot].split(':').map(Number);
       const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, min);
       if (start < now) start.setDate(start.getDate() + 1);
-      lines.push('BEGIN:VEVENT', `UID:${now.getTime()}-${i}-${slot}@vento`, `DTSTAMP:${stamp(now)}`, `DTSTART:${stamp(start)}`, 'DURATION:PT10M',
+      lines.push('BEGIN:VEVENT', `UID:${now.getTime()}-${i}-${slot}@vozlens`, `DTSTAMP:${stamp(now)}`, `DTSTART:${stamp(start)}`, 'DURATION:PT10M',
         `RRULE:FREQ=DAILY;INTERVAL=${every};COUNT=${Math.ceil(Number(m.days) / every)}`,
         `SUMMARY:${esc('Medicine: ' + rxSummary(m))}`,
         'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${esc(rxSummary(m))}`, 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT');
@@ -1157,20 +1157,6 @@ const PrescriptionReader = ({ onToast }) => {
           )}
         </div>
       )}
-    </div>
-  );
-};
-
-const ScanPage = (props) => {
-  const [tab, setTab] = useState('text');
-  return (
-    <div className="max-w-3xl mx-auto">
-      <div className="inline-flex rounded-xl border-2 border-sandDark overflow-hidden mb-5">
-        {[['text', 'Text'], ['rx', 'Prescription']].map(([id, label]) => (
-          <button key={id} onClick={() => setTab(id)} className={`px-5 py-2.5 text-sm font-medium transition-colors ${tab === id ? 'bg-teal text-white' : 'text-charcoal hover:bg-sand'}`}>{label}</button>
-        ))}
-      </div>
-      {tab === 'text' ? <ScanText {...props} /> : <PrescriptionReader onToast={props.onToast} />}
     </div>
   );
 };
@@ -1399,24 +1385,6 @@ const ConfidenceBar = ({ value }) => {
   return (
     <div className="flex items-center gap-2 text-[11px] text-charcoalLight" title="How sure the AI is. Voice age and gender are only estimates.">
       <div className="w-20 h-1.5 bg-sandDark rounded-full overflow-hidden"><div className="h-full bg-teal rounded-full" style={{ width: `${pct}%` }} /></div>{pct}%
-    </div>
-  );
-};
-
-const IdentifyPage = ({ onToast }) => {
-  const [tab, setTab] = useState('sound');
-  return (
-    <div className="animate-fadeIn max-w-3xl mx-auto">
-      <div className="mb-6">
-        <h2 className="text-2xl font-display font-bold text-charcoal mb-1">Identify</h2>
-        <p className="text-charcoalLight text-sm">Find out who or what is making a sound, or what is in a picture.</p>
-      </div>
-      <div className="inline-flex border-2 border-sandDark rounded-xl overflow-hidden mb-5">
-        {[['sound', '🎧 Sound'], ['picture', '🖼️ Picture']].map(([id, label]) => (
-          <button key={id} onClick={() => setTab(id)} className={`px-5 py-2.5 text-sm font-medium transition-colors ${tab === id ? 'bg-teal text-white' : 'text-charcoal hover:bg-sand'}`}>{label}</button>
-        ))}
-      </div>
-      {tab === 'sound' ? <SoundIdentify onToast={onToast} /> : <PictureIdentify onToast={onToast} />}
     </div>
   );
 };
@@ -1874,7 +1842,7 @@ const VoiceAssistant = ({ onToast }) => {
 // ============================================
 // RECORDING STUDIO + AUDIO EDITOR (all processing happens in the browser)
 // ============================================
-const audioCtx = () => (window.__ventoAC = window.__ventoAC || new (window.AudioContext || window.webkitAudioContext)());
+const audioCtx = () => (window.__vozlensAC = window.__vozlensAC || new (window.AudioContext || window.webkitAudioContext)());
 
 const AudioUtil = {
   make(channels, length) { return audioCtx().createBuffer(channels, Math.max(1, length), audioCtx().sampleRate); },
@@ -2292,7 +2260,7 @@ const RecordingStudio = ({ onToast, onSave }) => {
         onSave({ id: Date.now(), title: `Studio mix ${new Date().toLocaleTimeString()}`, text: '', date: new Date().toISOString(), feature: 'Recording Studio', language: '-', voice: '-', duration: `${Math.floor(d / 60)}:${(d % 60).toString().padStart(2, '0')}`, audioUrl: url, thumbnail: 'wave' });
         onToast('Saved to My Recordings', 'success');
       } else {
-        const a = document.createElement('a'); a.href = url; a.download = `vento-studio.${format}`; a.click();
+        const a = document.createElement('a'); a.href = url; a.download = `vozlens-studio.${format}`; a.click();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
       }
     } catch (e) { onToast(e.message || 'Export failed', 'error'); }
@@ -2550,7 +2518,7 @@ const Settings = ({ onToast, theme, setTheme }) => {
     <div className="animate-fadeIn max-w-2xl mx-auto">
       <div className="mb-6">
         <h2 className="text-2xl font-display font-bold text-charcoal mb-1">Settings</h2>
-        <p className="text-charcoalLight text-sm">Customize your Vento experience</p>
+        <p className="text-charcoalLight text-sm">Customize your Vozlens experience</p>
       </div>
       <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-6 space-y-6">
         <div>
@@ -2670,12 +2638,17 @@ const App = () => {
   const renameRecording = (id, newTitle) => setRecordings(prev => prev.map(r => r.id === id ? { ...r, title: newTitle } : r));
 
   const navItems = [
+    { group: 'Voice' },
     { id: 'tts', label: 'Text to Speech', icon: Icons.Type },
-    { id: 'scan', label: 'Scan Text', icon: Icons.Camera },
-     { id: 'stt', label: 'Speech to Text', icon: Icons.Type },
-    { id: 'identify', label: 'Identify', icon: Icons.Sparkles },
+    { id: 'stt', label: 'Speech to Text', icon: Icons.Type },
+    { id: 'sound', label: 'Identify Sound', icon: Icons.Sparkles },
     { id: 'assistant', label: 'Voice Assistant', icon: Icons.Mic },
     { id: 'studio', label: 'Recording Studio', icon: Icons.Waveform },
+    { group: 'Images' },
+    { id: 'scan', label: 'Scan Text', icon: Icons.Camera },
+    { id: 'prescription', label: 'Prescription Reader', icon: Icons.Camera },
+    { id: 'picture', label: 'Identify Picture', icon: Icons.Sparkles },
+    { group: 'More' },
     { id: 'recordings', label: 'My Recordings', icon: Icons.History },
     { id: 'settings', label: 'Settings', icon: Icons.Settings },
   ];
@@ -2685,8 +2658,10 @@ const App = () => {
       case 'assistant': return <VoiceAssistant onToast={showToast} />;
       case 'studio': return <RecordingStudio onToast={showToast} onSave={addRecording} />;
       case 'stt': return <SpeechToText onToast={showToast} onSendToTTS={(t) => { setTtsDraft(t); setActiveTab('tts'); }} />;
-      case 'identify': return <IdentifyPage onToast={showToast} />;
-      case 'scan': return <ScanPage onToast={showToast} onSendToTTS={(t) => { setTtsDraft(t); setActiveTab('tts'); }} />;
+      case 'sound': return <div key="sound" className="max-w-3xl mx-auto"><SoundIdentify onToast={showToast} /></div>;
+      case 'picture': return <div key="picture" className="max-w-3xl mx-auto"><PictureIdentify onToast={showToast} /></div>;
+      case 'prescription': return <div key="prescription" className="max-w-3xl mx-auto"><PrescriptionReader onToast={showToast} /></div>;
+      case 'scan': return <ScanText onToast={showToast} onSendToTTS={(t) => { setTtsDraft(t); setActiveTab('tts'); }} />;
       case 'tts': return <TextToSpeech key={ttsDraft} initialText={ttsDraft} onSave={addRecording} onToast={showToast} />;
       
       case 'recordings': return <MyRecordings recordings={recordings} onDelete={deleteRecording} onRename={renameRecording} onToast={showToast} />;
@@ -2713,7 +2688,7 @@ const App = () => {
           </div>
           {sidebarOpen && (
             <div className="animate-fadeIn">
-              <h1 className="text-xl font-display font-bold text-charcoal leading-tight">Vento</h1>
+              <h1 className="text-xl font-display font-bold text-charcoal leading-tight">Vozlens</h1>
               <p className="text-[10px] text-charcoalLight tracking-wider uppercase">Voice Studio</p>
             </div>
           )}
@@ -2722,6 +2697,9 @@ const App = () => {
         {/* Navigation */}
         <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
           {navItems.map(item => {
+            if (item.group) return sidebarOpen
+              ? <p key={item.group} className="px-3 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-charcoalLight">{item.group}</p>
+              : <hr key={item.group} className="border-sandDark" />;
             const isActive = activeTab === item.id;
             return (
               <button
@@ -2771,7 +2749,7 @@ const App = () => {
               <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-teal to-tealLight flex items-center justify-center">
                 <Icons.Waveform s={16} c="text-white" />
               </div>
-              <span className="font-display font-bold text-charcoal text-lg">Vento</span>
+              <span className="font-display font-bold text-charcoal text-lg">Vozlens</span>
             </div>
           </div>
           <div className="flex items-center gap-3">
