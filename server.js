@@ -384,8 +384,8 @@ const LANG_NAMES = {
   zh: 'Chinese', ja: 'Japanese', ko: 'Korean', pt: 'Portuguese', ru: 'Russian', it: 'Italian', tr: 'Turkish'
 };
 
-async function geminiJSON(parts, schema, timeoutMs = 30000) {
-  const data = await geminiFetch(`${GEMINI_BASE}/models/${GEMINI_CHAT_MODEL}:generateContent`, {
+async function geminiJSON(parts, schema, timeoutMs = 30000, model = GEMINI_CHAT_MODEL) {
+  const data = await geminiFetch(`${GEMINI_BASE}/models/${model}:generateContent`, {
     contents: [{ role: 'user', parts }],
     generationConfig: { responseMimeType: 'application/json', responseSchema: schema, temperature: 0.2 }
   }, timeoutMs);
@@ -594,6 +594,62 @@ app.post('/api/identify/image', express.raw({ type: () => true, limit: '15mb' })
     console.error('Identify image error:', error.message);
     res.status(geminiErrorStatus(error)).json({ error: error.status === 429 ? 'Quota reached, try again in a minute' : 'Could not analyse this picture' });
   }
+});
+
+// ============================================
+// PRESCRIPTION READER (handwritten prescription photo -> medicine list)
+// The result is a draft only: the user or a pharmacist confirms every medicine.
+// ============================================
+// Handwriting needs a stronger model than chat; fall back if it is unavailable.
+const rxModels = () => [...new Set([process.env.GEMINI_RX_MODEL || 'gemini-3.8-flash', GEMINI_CHAT_MODEL])];
+const RX_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    isPrescription: { type: 'BOOLEAN' },
+    medicines: { type: 'ARRAY', items: { type: 'OBJECT', properties: {
+      written: { type: 'STRING' },   // the line exactly as written
+      name: { type: 'STRING' },
+      strength: { type: 'STRING' },
+      dose: { type: 'STRING' },
+      times: { type: 'ARRAY', items: { type: 'STRING', enum: ['morning', 'afternoon', 'evening', 'night'] } },
+      food: { type: 'STRING', enum: ['before', 'after', 'any', 'unknown'] },
+      days: { type: 'INTEGER' },     // 0 = not written
+      everyDays: { type: 'INTEGER' },
+      asNeeded: { type: 'BOOLEAN' },
+      confidence: { type: 'NUMBER' },
+      unclear: { type: 'STRING' }
+    }, required: ['written', 'name', 'strength', 'dose', 'times', 'food', 'days', 'everyDays', 'asNeeded', 'confidence', 'unclear'] } }
+  },
+  required: ['isPrescription', 'medicines']
+};
+
+app.post('/api/prescription/read', express.raw({ type: () => true, limit: '15mb' }), async (req, res) => {
+  if (!requireGemini(req, res)) return;
+  const mime = String(req.headers['content-type'] || '').split(';')[0].trim();
+  if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'Image body is required' });
+  if (!IMAGE_TYPES.has(mime)) return res.status(400).json({ error: 'Please use a JPG, PNG, WebP or GIF image' });
+
+  const prompt = [
+    "This is a photo of a doctor's prescription, often handwritten. Transcribe the medicines on it.",
+    'Safety matters more than completeness: never guess and never fill in a usual dose from medical knowledge. Copy only what is written.',
+    'If a word or number cannot be read, leave that field empty, lower the confidence and say in "unclear" what to check.',
+    '"written" is the line as it appears. Expand shorthand: OD = once a day, BD = twice, TDS = three times, QID = four times, HS = at night, 1+0+1 = morning and night, AC = before food, PC = after food, SOS or PRN = as needed.',
+    'Use empty "times" if no timing is written. "days" is the course length, 0 if not written. "everyDays" is 1 for daily, 2 for alternate days, 7 for weekly.',
+    "Do not return the patient's or doctor's personal details. If the image is not a prescription, set isPrescription to false and return no medicines."
+  ].join(' ');
+  const parts = [{ inlineData: { mimeType: mime, data: req.body.toString('base64') } }, { text: prompt }];
+
+  let lastError;
+  for (const model of rxModels()) {
+    try {
+      const result = await geminiJSON(parts, RX_SCHEMA, 25000, model);
+      return res.json({ success: true, isPrescription: !!result.isPrescription, medicines: Array.isArray(result.medicines) ? result.medicines : [] });
+    } catch (error) {
+      lastError = error;
+      console.error(`Prescription error (${model}):`, error.message);
+    }
+  }
+  res.status(geminiErrorStatus(lastError)).json({ error: lastError.status === 429 ? 'Quota reached, try again in a minute' : 'Could not read this prescription' });
 });
 
 // ============================================

@@ -961,6 +961,221 @@ const ScanText = ({ onToast, onSendToTTS }) => {
 };
 
 // ============================================
+// PRESCRIPTION READER (photo -> draft medicine list -> confirm -> reminders)
+// ============================================
+const RX_SLOTS = [['morning', 'Morning', '08:00'], ['afternoon', 'Afternoon', '14:00'], ['evening', 'Evening', '18:00'], ['night', 'Night', '21:00']];
+const RX_FOOD = { before: 'before food', after: 'after food', any: 'with or without food', unknown: '' };
+const rxSummary = (m) => [m.name, m.strength, m.dose, RX_FOOD[m.food]].filter(Boolean).join(', ');
+
+// Calendar file with a repeating alarm per medicine and time, in the phone's local time.
+const buildICS = (medicines, clock) => {
+  const esc = (s) => s.replace(/[\;,]/g, '\\$&').replace(/\r?\n/g, ' ');
+  const pad = (n) => String(n).padStart(2, '0');
+  const stamp = (d) => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(d.getHours())}${pad(d.getMinutes())}00`;
+  const now = new Date();
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Vento//Prescription//EN'];
+  medicines.filter(m => !m.asNeeded).forEach((m, i) => {
+    const every = Math.max(1, Math.floor(Number(m.everyDays)) || 1);
+    m.times.forEach(slot => {
+      const [h, min] = clock[slot].split(':').map(Number);
+      const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, min);
+      if (start < now) start.setDate(start.getDate() + 1);
+      lines.push('BEGIN:VEVENT', `UID:${now.getTime()}-${i}-${slot}@vento`, `DTSTAMP:${stamp(now)}`, `DTSTART:${stamp(start)}`, 'DURATION:PT10M',
+        `RRULE:FREQ=DAILY;INTERVAL=${every};COUNT=${Math.ceil(Number(m.days) / every)}`,
+        `SUMMARY:${esc('Medicine: ' + rxSummary(m))}`,
+        'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${esc(rxSummary(m))}`, 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT');
+    });
+  });
+  return lines.concat('END:VCALENDAR').join('\r\n');
+};
+
+const PrescriptionReader = ({ onToast }) => {
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+  const fileRef = useRef(null);
+  const requestRef = useRef(0); // ignore answers for an older photo
+  const [cameraOn, setCameraOn] = useState(false);
+  const [image, setImage] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [medicines, setMedicines] = useState(null);
+  const [clock, setClock] = useState(Object.fromEntries(RX_SLOTS.map(([id, , time]) => [id, time])));
+
+  const stopCamera = () => { streamRef.current?.getTracks().forEach(t => t.stop()); streamRef.current = null; setCameraOn(false); };
+  useEffect(() => stopCamera, []);
+
+  const startCamera = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } } });
+      streamRef.current = stream; setCameraOn(true); setImage(null); setMedicines(null);
+      setTimeout(() => { if (videoRef.current) videoRef.current.srcObject = stream; }, 0);
+    } catch (e) { onToast('Camera access denied or unavailable', 'error'); }
+  };
+
+  // Keep up to 2000px so handwriting stays legible and the upload stays small.
+  const read = async (source, w, h) => {
+    const id = ++requestRef.current;
+    const scale = Math.min(1, 2000 / Math.max(w, h));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(w * scale); canvas.height = Math.round(h * scale);
+    canvas.getContext('2d').drawImage(source, 0, 0, canvas.width, canvas.height);
+    setImage(canvas.toDataURL('image/jpeg', 0.9)); setMedicines(null); setBusy(true);
+    try {
+      const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.9));
+      const res = await fetch(`${API_BASE}/api/prescription/read`, { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: blob });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Could not read this prescription');
+      if (id !== requestRef.current) return;
+      if (!data.isPrescription || !data.medicines.length) onToast('No medicines found. Try a clear, straight photo of the prescription', 'warning');
+      else setMedicines(data.medicines.map(m => ({ ...m, days: m.days > 0 ? m.days : '', everyDays: m.everyDays > 0 ? m.everyDays : 1, confirmed: false })));
+    } catch (e) { if (id === requestRef.current) onToast(e.message, 'error'); }
+    if (id === requestRef.current) setBusy(false);
+  };
+
+  const snap = () => {
+    const v = videoRef.current;
+    if (!v || !v.videoWidth) { onToast('Camera is still starting, try again', 'warning'); return; }
+    const frame = document.createElement('canvas'); frame.width = v.videoWidth; frame.height = v.videoHeight; frame.getContext('2d').drawImage(v, 0, 0);
+    stopCamera(); read(frame, frame.width, frame.height);
+  };
+
+  const loadFile = (file) => {
+    if (!file || !file.type.startsWith('image/')) { onToast('Please choose an image file', 'error'); return; }
+    stopCamera();
+    const url = URL.createObjectURL(file); const img = new Image();
+    img.onload = () => { read(img, img.naturalWidth, img.naturalHeight); URL.revokeObjectURL(url); };
+    img.onerror = () => onToast('Could not open that image', 'error');
+    img.src = url;
+  };
+
+  useEffect(() => {
+    const onPaste = (e) => {
+      const item = Array.from(e.clipboardData?.items || []).find(i => i.type.startsWith('image/'));
+      if (item) { e.preventDefault(); loadFile(item.getAsFile()); }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, []);
+
+  // Any edit removes the confirmation, so what is scheduled is what was checked.
+  const update = (i, patch) => setMedicines(list => list.map((m, j) => j === i ? { ...m, confirmed: false, ...patch } : m));
+  const remove = (i) => setMedicines(list => list.filter((_, j) => j !== i));
+  const addBlank = () => setMedicines(list => [...list, { written: '', name: '', strength: '', dose: '', times: [], food: 'unknown', days: '', everyDays: 1, asNeeded: false, confidence: 1, unclear: '', confirmed: false }]);
+  const complete = (m) => m.name.trim() && m.dose.trim() && (m.asNeeded || (m.times.length && Number(m.days) >= 1));
+  const ready = medicines?.length > 0 && medicines.every(m => m.confirmed && complete(m));
+
+  const download = () => {
+    const url = URL.createObjectURL(new Blob([buildICS(medicines, clock)], { type: 'text/calendar' }));
+    const a = document.createElement('a'); a.href = url; a.download = 'medicine-reminders.ics'; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const input = 'w-full px-3 py-2 border-2 border-sandDark rounded-lg text-sm outline-none focus:border-teal bg-sand/30';
+  const button = 'px-5 py-2.5 border-2 border-teal text-teal hover:bg-teal hover:text-white rounded-xl font-medium text-sm transition-colors disabled:opacity-50';
+
+  return (
+    <div className="animate-fadeIn">
+      <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-6 mb-5">
+        <p className="text-sm text-charcoal mb-4">This is a reading aid, not medical advice. AI can misread handwriting: check every medicine against the paper, and ask your pharmacist if unsure. The photo is sent to Google Gemini to be read.</p>
+        {cameraOn ? (
+          <div>
+            <div className="rounded-xl overflow-hidden bg-black mb-4"><video ref={videoRef} autoPlay playsInline muted className="w-full max-h-96 object-contain" /></div>
+            <div className="flex gap-3">
+              <button onClick={snap} className={button}>Take photo</button>
+              <button onClick={stopCamera} className={button}>Cancel</button>
+            </div>
+          </div>
+        ) : (
+          <>
+            {image && (
+              <div className="relative rounded-xl overflow-auto bg-sand/40 border-2 border-sandDark mb-4 max-h-96">
+                <img src={image} alt="Your prescription" className="w-full" />
+                {busy && <div className="absolute inset-0 bg-black/40 flex flex-col items-center justify-center gap-2"><Icons.Loader s={32} c="text-white" /><p className="text-white text-sm font-medium">Reading the prescription...</p></div>}
+              </div>
+            )}
+            <div className="flex flex-wrap gap-3">
+              <button onClick={startCamera} disabled={busy} className={button}>Open camera</button>
+              <button onClick={() => fileRef.current && fileRef.current.click()} disabled={busy} className={button}>Upload photo</button>
+              <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => { loadFile(e.target.files[0]); e.target.value = ''; }} />
+            </div>
+          </>
+        )}
+      </div>
+
+      {medicines && (
+        <div className="space-y-4">
+          {medicines.map((m, i) => (
+            <div key={i} className={`bg-warmWhite border-2 rounded-2xl p-5 ${m.confirmed ? 'border-teal' : 'border-sandDark'}`}>
+              {m.written && <p className="text-xs text-charcoalLight mb-2" dir="auto">Read from paper: {m.written}</p>}
+              {(m.unclear || m.confidence < 0.8) && <p className="text-xs font-semibold text-red-600 mb-3" dir="auto">Check carefully: {m.unclear || 'the handwriting was hard to read'}</p>}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-3">
+                <label className="text-xs text-charcoalLight">Medicine<input className={input} value={m.name} onChange={e => update(i, { name: e.target.value })} /></label>
+                <label className="text-xs text-charcoalLight">Strength<input className={input} value={m.strength} onChange={e => update(i, { strength: e.target.value })} /></label>
+                <label className="text-xs text-charcoalLight">Dose<input className={input} value={m.dose} onChange={e => update(i, { dose: e.target.value })} /></label>
+                <label className="text-xs text-charcoalLight">Food
+                  <select className={input} value={m.food} onChange={e => update(i, { food: e.target.value })}>
+                    <option value="unknown">Not written</option><option value="before">Before food</option><option value="after">After food</option><option value="any">Any time</option>
+                  </select>
+                </label>
+                <label className="text-xs text-charcoalLight">For how many days<input type="number" min="1" className={input} value={m.days} disabled={m.asNeeded} onChange={e => update(i, { days: e.target.value })} /></label>
+                <label className="text-xs text-charcoalLight">Every how many days<input type="number" min="1" className={input} value={m.everyDays} disabled={m.asNeeded} onChange={e => update(i, { everyDays: e.target.value })} /></label>
+              </div>
+              <div className="flex flex-wrap gap-4 text-sm text-charcoal mb-3">
+                {RX_SLOTS.map(([id, label]) => (
+                  <label key={id} className="flex items-center gap-1.5"><input type="checkbox" disabled={m.asNeeded} checked={m.times.includes(id)} onChange={e => update(i, { times: RX_SLOTS.map(s => s[0]).filter(s => s === id ? e.target.checked : m.times.includes(s)) })} />{label}</label>
+                ))}
+                <label className="flex items-center gap-1.5"><input type="checkbox" checked={m.asNeeded} onChange={e => update(i, { asNeeded: e.target.checked })} />Only when needed</label>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <label className="flex items-center gap-2 text-sm font-semibold text-charcoal"><input type="checkbox" checked={m.confirmed} disabled={!complete(m)} onChange={e => update(i, { confirmed: e.target.checked })} />I checked this against the paper</label>
+                <button onClick={() => remove(i)} className="text-xs text-red-600">Remove</button>
+              </div>
+              {!complete(m) && <p className="text-xs text-charcoalLight mt-2">Fill in medicine and dose, plus times and days (or mark "Only when needed") to confirm.</p>}
+            </div>
+          ))}
+          <button onClick={addBlank} className={button}>Add a medicine that was missed</button>
+
+          {ready && (
+            <div className="bg-warmWhite border-2 border-teal rounded-2xl p-5">
+              <h3 className="text-sm font-semibold text-charcoal mb-3">Daily schedule</h3>
+              {RX_SLOTS.map(([id, label]) => {
+                const due = medicines.filter(m => !m.asNeeded && m.times.includes(id));
+                return due.length > 0 && (
+                  <div key={id} className="mb-3">
+                    <label className="flex items-center gap-2 text-sm font-semibold text-charcoal">{label}<input type="time" value={clock[id]} onChange={e => e.target.value && setClock({ ...clock, [id]: e.target.value })} className="px-2 py-1 border-2 border-sandDark rounded-lg text-sm bg-sand/30" /></label>
+                    {due.map((m, i) => <p key={i} className="text-sm text-charcoal" dir="auto">{rxSummary(m)} ({m.days} days{m.everyDays > 1 ? `, every ${m.everyDays} days` : ''})</p>)}
+                  </div>
+                );
+              })}
+              {medicines.filter(m => m.asNeeded).map((m, i) => <p key={i} className="text-sm text-charcoal" dir="auto">Only when needed: {rxSummary(m)}</p>)}
+              {medicines.some(m => !m.asNeeded) && (
+                <div>
+                  <button onClick={download} className={`${button} mt-2`}>Download reminders (.ics)</button>
+                  <p className="text-xs text-charcoalLight mt-2">Open the file on your phone and add it to your calendar to get the alarms.</p>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
+const ScanPage = (props) => {
+  const [tab, setTab] = useState('text');
+  return (
+    <div className="max-w-3xl mx-auto">
+      <div className="inline-flex rounded-xl border-2 border-sandDark overflow-hidden mb-5">
+        {[['text', 'Text'], ['rx', 'Prescription']].map(([id, label]) => (
+          <button key={id} onClick={() => setTab(id)} className={`px-5 py-2.5 text-sm font-medium transition-colors ${tab === id ? 'bg-teal text-white' : 'text-charcoal hover:bg-sand'}`}>{label}</button>
+        ))}
+      </div>
+      {tab === 'text' ? <ScanText {...props} /> : <PrescriptionReader onToast={props.onToast} />}
+    </div>
+  );
+};
+
+// ============================================
 // SPEECH TO TEXT (transcribe audio/video, speakers, summary, translation, export)
 // ============================================
 const STT_LANGS = [
@@ -2471,7 +2686,7 @@ const App = () => {
       case 'studio': return <RecordingStudio onToast={showToast} onSave={addRecording} />;
       case 'stt': return <SpeechToText onToast={showToast} onSendToTTS={(t) => { setTtsDraft(t); setActiveTab('tts'); }} />;
       case 'identify': return <IdentifyPage onToast={showToast} />;
-      case 'scan': return <ScanText onToast={showToast} onSendToTTS={(t) => { setTtsDraft(t); setActiveTab('tts'); }} />;
+      case 'scan': return <ScanPage onToast={showToast} onSendToTTS={(t) => { setTtsDraft(t); setActiveTab('tts'); }} />;
       case 'tts': return <TextToSpeech key={ttsDraft} initialText={ttsDraft} onSave={addRecording} onToast={showToast} />;
       
       case 'recordings': return <MyRecordings recordings={recordings} onDelete={deleteRecording} onRename={renameRecording} onToast={showToast} />;

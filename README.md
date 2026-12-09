@@ -11,6 +11,7 @@
 | **Text to Speech** | Real male and female voices (Google Gemini), 14 languages, speed control, 16 moods (happy, laughing, crying, whisper, news anchor and more) and your own custom style, plus laugh, sigh and pause sound effects |
 | **Download** | Save the voice as MP3, WAV, OGG, M4A or MP4 (audio shown as an animated waveform) |
 | **Scan Text** | Take a photo, paste a screenshot (Ctrl+V) or upload an image and get the text back (OCR), then edit, copy or read it aloud |
+| **Prescription Reader** | On the Scan Text page: photograph a handwritten prescription, get a draft list of medicines, check and confirm each one, then download calendar reminders. A reading aid, not medical advice |
 | **Speech to Text** | Transcribe audio or video in Urdu, English or mixed Urdu-English (and other languages), with speaker labels and timestamps. Summary with key points and chapters, translation, and export as TXT, PDF or SRT subtitles |
 | **Identify** | **Sound:** tells a man, woman, boy, girl, baby or elderly person apart, names the animal that is calling, and lists other sounds. **Picture:** says whether a photo shows a human, an animal or something non-living |
 | **Voice Assistant** | Chat by voice or typing; your words and the replies appear as text and are spoken. Conversation mode keeps listening and lets you interrupt by talking |
@@ -108,6 +109,7 @@ Use Chrome or Edge for the best results. Microphone and camera features need you
 | `GEMINI_API_KEY` | Yes | Your Google AI key. Without it the voice, speech to text and identify features show a clear error |
 | `GEMINI_TTS_MODEL` | No | Force one voice model instead of the automatic fallback list |
 | `GEMINI_CHAT_MODEL` | No | Model for chat, transcription, translation and identification (default `gemini-3.5-flash-lite`) |
+| `GEMINI_RX_MODEL` | No | Model for reading prescriptions (default `gemini-3.8-flash`) |
 | `OPENAI_API_KEY` | No | Used for assistant answers only when no Gemini key is set |
 | `PORT` | No | Server port (default `3001`) |
 
@@ -134,6 +136,7 @@ Use Chrome or Edge for the best results. Microphone and camera features need you
 | `POST` | `/api/text/summarize` | Summary, key points, action items and chapters |
 | `POST` | `/api/identify/audio` | Identify the sound sources in a recording |
 | `POST` | `/api/identify/image` | Say whether a picture shows a human, an animal or non-living things |
+| `POST` | `/api/prescription/read` | Read a prescription photo into a draft medicine list |
 | `POST` | `/api/llm/chat` | Assistant reply. Body: `question` and optional `messages` history |
 
 ### Recordings and metadata
