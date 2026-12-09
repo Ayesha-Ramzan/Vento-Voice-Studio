@@ -15,9 +15,9 @@ tailwind.config = {
   theme: {
     extend: {
       colors: {
-        sand: '#F5F1EB', sandDark: '#E8E2D9', teal: '#1E3A8A', tealLight: '#3B82F6', tealDark: '#111827',
-        lavender: '#B8A9C9', lavenderLight: '#D4C9E0', warmWhite: '#FDFCFA', charcoal: '#2D3436',
-        charcoalLight: '#636E72', accent: '#E8A87C', accentLight: '#F0C4A8',
+        sand: '#F4F2EC', sandDark: '#E8E6DF', teal: '#1F2937', tealLight: '#8E9196', tealDark: '#1B2029',
+        lavender: '#8E9196', lavenderLight: '#CFD0D2', warmWhite: '#FDFCFA', charcoal: '#1B2029',
+        charcoalLight: '#55585E', accent: '#8E9196', accentLight: '#CFD0D2',
       },
       fontFamily: { sans: ['Inter','sans-serif'], display: ['Playfair Display','serif'] }
     }
@@ -25,10 +25,10 @@ tailwind.config = {
 }
 </script>
 <style>
-* { scrollbar-width: thin; scrollbar-color: #E8E2D9 transparent; }
+* { scrollbar-width: thin; scrollbar-color: #E8E6DF transparent; }
 *::-webkit-scrollbar { width: 6px; }
 *::-webkit-scrollbar-track { background: transparent; }
-*::-webkit-scrollbar-thumb { background: #E8E2D9; border-radius: 3px; }
+*::-webkit-scrollbar-thumb { background: #E8E6DF; border-radius: 3px; }
 @keyframes slideInRight { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
 @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes pulse { 0%,100% { opacity: 0.4; } 50% { opacity: 0.8; } }
@@ -43,28 +43,36 @@ tailwind.config = {
 .visualizer-bar { animation: visualizerBar 0.5s ease-in-out infinite alternate; transform-origin: bottom; }
 
 /* === DARK MODE === */
-.dark-mode { background: #1a1a2e !important; color: #e0e0e0 !important; }
-.dark-mode .bg-warmWhite { background: #16213e !important; }
-.dark-mode .bg-sand { background: #0f3460 !important; }
-.dark-mode .bg-sandDark { background: #1a1a2e !important; }
-.dark-mode .border-sandDark { border-color: #2d2d4e !important; }
-.dark-mode .border-sand { border-color: #2d2d4e !important; }
-.dark-mode .text-charcoal { color: #e0e0e0 !important; }
-.dark-mode .text-charcoalLight { color: #a0a0c0 !important; }
-.dark-mode header, .dark-mode aside { background: #16213e !important; border-color: #2d2d4e !important; }
-.dark-mode .bg-warmWhite\/80 { background: rgba(22,33,62,0.9) !important; }
-.dark-mode select, .dark-mode input, .dark-mode textarea { background: #1a1a2e !important; color: #e0e0e0 !important; border-color: #2d2d4e !important; }
-.dark-mode .hover\:bg-sand:hover { background: #0f3460 !important; }
-.dark-mode .bg-sand\/30 { background: rgba(15,52,96,0.3) !important; }
-.dark-mode .bg-teal\/5 { background: rgba(91,138,114,0.1) !important; }
-.dark-mode .bg-teal\/10 { background: rgba(91,138,114,0.15) !important; }
+.dark-mode { background: #121822 !important; color: #F4F2EC !important; }
+.dark-mode .bg-warmWhite { background: #1B2029 !important; }
+.dark-mode .bg-sand { background: #2A313D !important; }
+.dark-mode .bg-sandDark { background: #121822 !important; }
+.dark-mode .border-sandDark { border-color: #353C48 !important; }
+.dark-mode .border-sand { border-color: #353C48 !important; }
+.dark-mode .text-charcoal { color: #F4F2EC !important; }
+.dark-mode .text-charcoalLight { color: #8E9196 !important; }
+.dark-mode header, .dark-mode aside { background: #1B2029 !important; border-color: #353C48 !important; }
+.dark-mode .bg-warmWhite\/80 { background: rgba(27,32,41,0.9) !important; }
+.dark-mode select, .dark-mode input, .dark-mode textarea { background: #121822 !important; color: #F4F2EC !important; border-color: #353C48 !important; }
+.dark-mode .hover\:bg-sand:hover { background: #2A313D !important; }
+.dark-mode .bg-sand\/30 { background: rgba(42,49,61,0.3) !important; }
+.dark-mode .bg-teal\/5 { background: rgba(31,41,55,0.1) !important; }
+.dark-mode .bg-teal\/10 { background: rgba(31,41,55,0.15) !important; }
+
+/* navy is invisible on dark surfaces, so the primary colour flips there */
+.dark-mode .bg-teal { background-color: #E8E6DF !important; color: #1B2029 !important; }
+.dark-mode .bg-teal .text-white { color: #1B2029 !important; }
+.dark-mode .text-teal { color: #E8E6DF !important; }
+.dark-mode .bg-teal .bg-white { background-color: #1B2029 !important; }
+.dark-mode .border-teal { border-color: #E8E6DF !important; }
+.dark-mode .hover\:bg-teal:hover { background-color: #E8E6DF !important; color: #1B2029 !important; }
 
 /* live speaking word highlight */
-.speaking-word { background: #1E3A8A; color: white; border-radius: 3px; padding: 0 2px; }
+.speaking-word { background: #1F2937; color: white; border-radius: 3px; padding: 0 2px; }
 </style>
 
 </head>
-<body class="bg-sand font-sans text-charcoal overflow-hidden">
+<body class="bg-[#F9F7F1] font-sans text-charcoal overflow-hidden">
 <div id="root"></div>
 <script type="text/babel">
 const { useState, useEffect, useRef } = React;
@@ -198,105 +206,6 @@ const Icons = {
 // ============================================
 // ANIMATED BACKGROUND WITH LOGO IMAGE
 // ============================================
-const AnimatedWaveBackground = () => {
-  const canvasRef = useRef(null);
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    let animationId;
-    let time = 0;
-
-    const resize = () => { canvas.width = window.innerWidth; canvas.height = window.innerHeight; };
-    resize();
-    window.addEventListener('resize', resize);
-
-    const drawWaveLine = (yBase, amplitude, frequency, speed, color, lineWidth, phaseOffset) => {
-      ctx.beginPath();
-      ctx.strokeStyle = color;
-      ctx.lineWidth = lineWidth;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-
-      for (let x = 0; x <= canvas.width; x += 2) {
-        const y = yBase + 
-          Math.sin((x * frequency) + time * speed + phaseOffset) * amplitude +
-          Math.sin((x * frequency * 2.1) + time * speed * 1.3 + phaseOffset) * (amplitude * 0.3) +
-          Math.sin((x * frequency * 0.5) + time * speed * 0.7 + phaseOffset) * (amplitude * 0.5);
-
-        if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-    };
-
-    const drawMirroredWave = (yBase, amplitude, frequency, speed, color, lineWidth, phaseOffset) => {
-      drawWaveLine(yBase - amplitude * 0.3, amplitude, frequency, speed, color, lineWidth, phaseOffset);
-      drawWaveLine(yBase + amplitude * 0.3, amplitude, frequency, -speed, color, lineWidth, phaseOffset + Math.PI);
-    };
-
-    const animate = () => {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      time += 0.004;
-
-      const centerY = canvas.height * 0.55;
-
-      const glow1 = ctx.createRadialGradient(canvas.width * 0.3, centerY, 0, canvas.width * 0.3, centerY, 300);
-      glow1.addColorStop(0, 'rgba(184, 169, 201, 0.08)');
-      glow1.addColorStop(1, 'rgba(184, 169, 201, 0)');
-      ctx.fillStyle = glow1;
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-      const glow2 = ctx.createRadialGradient(canvas.width * 0.7, centerY, 0, canvas.width * 0.7, centerY, 250);
-      glow2.addColorStop(0, 'rgba(91, 138, 114, 0.06)');
-      glow2.addColorStop(1, 'rgba(91, 138, 114, 0)');
-      ctx.fillStyle = glow2;
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-      const glow3 = ctx.createRadialGradient(canvas.width * 0.5, centerY + 50, 0, canvas.width * 0.5, centerY + 50, 200);
-      glow3.addColorStop(0, 'rgba(232, 168, 124, 0.05)');
-      glow3.addColorStop(1, 'rgba(232, 168, 124, 0)');
-      ctx.fillStyle = glow3;
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-      drawMirroredWave(centerY, 45, 0.003, 0.5, 'rgba(184, 169, 201, 0.22)', 1.2, 0);
-      drawMirroredWave(centerY, 38, 0.004, 0.4, 'rgba(91, 138, 114, 0.16)', 1, Math.PI / 3);
-      drawMirroredWave(centerY, 52, 0.0025, 0.6, 'rgba(212, 201, 224, 0.13)', 0.8, Math.PI / 1.5);
-      drawMirroredWave(centerY, 30, 0.005, 0.3, 'rgba(232, 168, 124, 0.10)', 0.7, Math.PI / 2);
-      drawMirroredWave(centerY, 55, 0.006, 0.7, 'rgba(184, 169, 201, 0.07)', 0.5, Math.PI / 4);
-      drawMirroredWave(centerY, 40, 0.007, 0.5, 'rgba(91, 138, 114, 0.05)', 0.4, Math.PI / 6);
-
-      const centerX = canvas.width * 0.65;
-      const circleGlow = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, 80);
-      circleGlow.addColorStop(0, 'rgba(184, 169, 201, 0.12)');
-      circleGlow.addColorStop(0.5, 'rgba(184, 169, 201, 0.04)');
-      circleGlow.addColorStop(1, 'rgba(184, 169, 201, 0)');
-      ctx.fillStyle = circleGlow;
-      ctx.beginPath();
-      ctx.arc(centerX, centerY, 80, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.beginPath();
-      ctx.strokeStyle = 'rgba(184, 169, 201, 0.10)';
-      ctx.lineWidth = 1;
-      ctx.arc(centerX, centerY, 45, 0, Math.PI * 2);
-      ctx.stroke();
-
-      animationId = requestAnimationFrame(animate);
-    };
-
-    animate();
-    return () => { cancelAnimationFrame(animationId); window.removeEventListener('resize', resize); };
-  }, []);
-
-  return (
-    <div className="fixed top-0 left-0 w-full h-full pointer-events-none z-0 overflow-hidden" style={{ background: 'linear-gradient(135deg, #F5F1EB 0%, #E8E2D9 40%, #D4C9E0 100%)' }}>
-      <canvas ref={canvasRef} className="absolute top-0 left-0 w-full h-full" />
-    </div>
-  );
-};
-
-// ============================================
-// TOAST
 // ============================================
 const Toast = ({ message, type, onClose }) => {
   useEffect(() => { const t = setTimeout(onClose, 3000); return () => clearTimeout(t); }, [onClose]);
@@ -334,7 +243,7 @@ const SearchableDropdown = ({ options, value, onChange, placeholder, label, icon
         <Icons.ChevronRight s={16} c={`text-charcoalLight transition-transform flex-shrink-0 ${isOpen ? 'rotate-90' : ''}`} />
       </button>
       {isOpen && (
-        <div className="absolute top-[calc(100%+4px)] left-0 right-0 bg-warmWhite border-2 border-sandDark rounded-xl shadow-xl z-[100] max-h-[300px] overflow-hidden">
+        <div className="absolute top-[calc(100%+4px)] left-0 right-0 bg-warmWhite border border-sandDark rounded-xl shadow-xl z-[100] max-h-[300px] overflow-hidden">
           <div className="p-2.5 border-b border-sandDark">
             <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search..." className="w-full px-3 py-2 border border-sandDark rounded-lg text-sm outline-none focus:border-teal" autoFocus />
           </div>
@@ -511,7 +420,7 @@ const AudioPlayer = ({ audioUrl, text, language, onEnded, compact }) => {
   const formatTime = (s) => { if (!s || isNaN(s)) return '0:00'; const m = Math.floor(s / 60); const sec = Math.floor(s % 60); return `${m}:${sec.toString().padStart(2, '0')}`; };
 
   return (
-    <div className={`bg-warmWhite border-2 border-sandDark rounded-2xl flex items-center gap-3 ${compact ? 'px-3.5 py-2.5' : 'px-5 py-4'}`}>
+    <div className={`bg-warmWhite border border-sandDark rounded-2xl flex items-center gap-3 ${compact ? 'px-3.5 py-2.5' : 'px-5 py-4'}`}>
       <audio ref={audioRef} src={audioUrl} onTimeUpdate={handleTimeUpdate} onEnded={handleAudioEnded} />
       <button onClick={togglePlay} className={`rounded-full bg-teal hover:bg-tealDark text-white flex items-center justify-center flex-shrink-0 transition-colors ${compact ? 'w-9 h-9' : 'w-11 h-11'}`}>
         {isPlaying ? <Icons.Pause s={compact ? 16 : 20} /> : <Icons.Play s={compact ? 16 : 20} c="ml-0.5" />}
@@ -684,10 +593,10 @@ const TextToSpeech = ({ onSave, onToast, initialText = '' }) => {
         <h2 className="text-2xl font-display font-bold text-charcoal mb-1">Text to Speech</h2>
         <p className="text-charcoalLight text-sm">Convert your text into natural-sounding speech</p>
       </div>
-      <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-6 mb-6">
+      <div className="bg-warmWhite border border-sandDark rounded-2xl p-6 mb-6">
         <div className="mb-4">
           <label className="block text-[13px] font-semibold text-charcoal mb-1.5">Your Text</label>
-          <textarea ref={textRef} value={text} onChange={handleTextChange} placeholder="Enter your text here..." className="w-full h-48 p-4 border-2 border-sandDark rounded-xl text-sm resize-none outline-none focus:border-teal transition-colors bg-sand/30" />
+          <textarea ref={textRef} value={text} onChange={handleTextChange} placeholder="Enter your text here..." className="w-full h-48 p-4 border border-sandDark rounded-xl text-sm resize-none outline-none focus:border-teal transition-colors bg-sand/30" />
           <div className="flex justify-between mt-2 text-xs">
             <span className={`font-medium ${text.length >= maxChars ? 'text-red-500' : 'text-charcoalLight'}`}>{text.length} / {maxChars} characters</span>
             {text.length >= maxChars && <span className="text-red-500 font-medium">Limit reached</span>}
@@ -704,7 +613,7 @@ const TextToSpeech = ({ onSave, onToast, initialText = '' }) => {
             <Icons.ChevronLeft s={16} c={`transition-transform -rotate-90 ${showEmotions ? 'rotate-90' : ''}`} />
           </button>
           {showEmotions && (
-            <div className="absolute left-0 right-0 sm:right-auto sm:w-[34rem] top-full mt-2 z-30 bg-warmWhite border-2 border-sandDark rounded-2xl shadow-xl p-4 animate-fadeIn">
+            <div className="absolute left-0 right-0 sm:right-auto sm:w-[34rem] top-full mt-2 z-30 bg-warmWhite border border-sandDark rounded-2xl shadow-xl p-4 animate-fadeIn">
               <div className="text-[11px] font-semibold text-charcoalLight uppercase tracking-wider mb-2">Mood</div>
               <div className="grid grid-cols-4 gap-2 mb-4">
                 {VOICE_STYLES.map(st => {
@@ -718,7 +627,7 @@ const TextToSpeech = ({ onSave, onToast, initialText = '' }) => {
                 })}
               </div>
               <div className="text-[11px] font-semibold text-charcoalLight uppercase tracking-wider mb-2">Your own style</div>
-              <input value={customStyle} onChange={(e) => setCustomStyle(e.target.value.slice(0, 120))} placeholder="e.g. a grumpy pirate telling a secret" className="w-full px-3 py-2 mb-4 border-2 border-sandDark rounded-xl text-sm outline-none focus:border-teal bg-warmWhite" />
+              <input value={customStyle} onChange={(e) => setCustomStyle(e.target.value.slice(0, 120))} placeholder="e.g. a grumpy pirate telling a secret" className="w-full px-3 py-2 mb-4 border border-sandDark rounded-xl text-sm outline-none focus:border-teal bg-warmWhite" />
               <div className="text-[11px] font-semibold text-charcoalLight uppercase tracking-wider mb-2">Sound effects <span className="normal-case font-normal tracking-normal">(added where your cursor is)</span></div>
               <div className="flex flex-wrap gap-2">
                 {[['😂', 'Laugh', '<laugh>'], ['😮\u200d💨', 'Sigh', '<sigh>'], ['⏸', 'Short pause', '<short pause>'], ['⏸', 'Long pause', '<long pause>']].map(([emoji, label, tag]) => (
@@ -730,7 +639,7 @@ const TextToSpeech = ({ onSave, onToast, initialText = '' }) => {
         </div>
         <div className="mb-6">
           <label className="block text-[13px] font-semibold text-charcoal mb-1.5">Speed</label>
-          <div className="inline-flex border-2 border-sandDark rounded-xl overflow-hidden">
+          <div className="inline-flex border border-sandDark rounded-xl overflow-hidden">
             {[['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']].map(([val, label]) => (
               <button key={val} onClick={() => setSpeed(val)} className={`px-4 py-2 text-sm font-medium transition-colors ${speed === val ? 'bg-teal text-white' : 'text-charcoal hover:bg-sand'}`}>{label}</button>
             ))}
@@ -743,7 +652,7 @@ const TextToSpeech = ({ onSave, onToast, initialText = '' }) => {
         </div>
       </div>
       {generatedAudio && (
-        <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-6 animate-fadeIn">
+        <div className="bg-warmWhite border border-sandDark rounded-2xl p-6 animate-fadeIn">
           <h3 className="text-sm font-semibold text-charcoal mb-3">Your voice</h3>
           <AudioPlayer audioUrl={generatedAudio} text={text} language={language} />
           <div className="mt-4 relative inline-block">
@@ -751,7 +660,7 @@ const TextToSpeech = ({ onSave, onToast, initialText = '' }) => {
               {isConverting ? <><Icons.Loader s={16} /> Converting...</> : <><Icons.Download s={16} /> Download</>}
             </button>
             {showDownloadMenu && (
-              <div className="absolute left-0 top-full mt-2 z-20 bg-warmWhite border-2 border-sandDark rounded-xl shadow-lg overflow-hidden min-w-[160px]">
+              <div className="absolute left-0 top-full mt-2 z-20 bg-warmWhite border border-sandDark rounded-xl shadow-lg overflow-hidden min-w-[160px]">
                 {[['mp3', 'MP3 (audio)'], ['wav', 'WAV (lossless)'], ['ogg', 'OGG'], ['m4a', 'M4A (AAC)'], ['mp4', 'MP4 (video)']].map(([fmt, label]) => (
                   <button key={fmt} onClick={() => downloadAs(fmt)} className="block w-full text-left px-4 py-2.5 text-sm text-charcoal hover:bg-sand transition-colors">{label}</button>
                 ))}
@@ -899,7 +808,7 @@ const ScanText = ({ onToast, onSendToTTS }) => {
         <p className="text-charcoalLight text-sm">Take a photo, paste a screenshot or upload an image, and get the text back</p>
       </div>
 
-      <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-6 mb-6">
+      <div className="bg-warmWhite border border-sandDark rounded-2xl p-6 mb-6">
         <div className="mb-4 max-w-xs">
           <SearchableDropdown options={LANGUAGES} value={language} onChange={setLanguage} placeholder="Text language" label="Text language" icon={Icons.Globe} />
         </div>
@@ -911,12 +820,12 @@ const ScanText = ({ onToast, onSendToTTS }) => {
             </div>
             <div className="flex gap-3">
               <button onClick={capture} className="flex items-center gap-2 px-6 py-3 bg-teal hover:bg-tealDark text-white rounded-xl font-medium text-sm transition-colors"><Icons.Camera s={18} /> Take Photo</button>
-              <button onClick={stopCamera} className="px-6 py-3 border-2 border-sandDark text-charcoal hover:bg-sand rounded-xl font-medium text-sm transition-colors">Cancel</button>
+              <button onClick={stopCamera} className="px-6 py-3 border border-sandDark text-charcoal hover:bg-sand rounded-xl font-medium text-sm transition-colors">Cancel</button>
             </div>
           </div>
         ) : image ? (
           <div>
-            <div className="relative rounded-xl overflow-hidden bg-sand/40 border-2 border-sandDark mb-4 flex items-center justify-center max-h-80">
+            <div className="relative rounded-xl overflow-hidden bg-sand/40 border border-sandDark mb-4 flex items-center justify-center max-h-80">
               <img src={image} alt="Image being scanned" className="max-h-80 object-contain" />
               {status === 'scanning' && (
                 <div className="absolute inset-0 bg-black/40 flex flex-col items-center justify-center gap-3">
@@ -926,14 +835,14 @@ const ScanText = ({ onToast, onSendToTTS }) => {
                 </div>
               )}
             </div>
-            <button onClick={reset} disabled={status === 'scanning'} className="px-5 py-2.5 border-2 border-sandDark text-charcoal hover:bg-sand rounded-xl font-medium text-sm transition-colors disabled:opacity-50">Scan another image</button>
+            <button onClick={reset} disabled={status === 'scanning'} className="px-5 py-2.5 border border-sandDark text-charcoal hover:bg-sand rounded-xl font-medium text-sm transition-colors disabled:opacity-50">Scan another image</button>
           </div>
         ) : (
           <div
             onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
             onDragLeave={() => setDragOver(false)}
             onDrop={(e) => { e.preventDefault(); setDragOver(false); loadFile(e.dataTransfer.files[0]); }}
-            className={`border-2 border-dashed rounded-xl p-8 text-center transition-colors ${dragOver ? 'border-teal bg-teal/5' : 'border-sandDark'}`}
+            className={`border border-dashed rounded-xl p-8 text-center transition-colors ${dragOver ? 'border-teal bg-teal/5' : 'border-sandDark'}`}
           >
             <p className="text-charcoal font-medium mb-1">Paste a screenshot (Ctrl+V), drop an image here, or choose a source</p>
             <p className="text-charcoalLight text-xs mb-5">The text is extracted as soon as the image is added</p>
@@ -947,9 +856,9 @@ const ScanText = ({ onToast, onSendToTTS }) => {
       </div>
 
       {status === 'done' && (
-        <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-6 animate-fadeIn">
+        <div className="bg-warmWhite border border-sandDark rounded-2xl p-6 animate-fadeIn">
           <h3 className="text-sm font-semibold text-charcoal mb-3">Extracted text</h3>
-          <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder="No text found" className="w-full h-48 p-4 border-2 border-sandDark rounded-xl text-sm resize-y outline-none focus:border-teal transition-colors bg-sand/30" />
+          <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder="No text found" className="w-full h-48 p-4 border border-sandDark rounded-xl text-sm resize-y outline-none focus:border-teal transition-colors bg-sand/30" />
           <div className="flex flex-wrap gap-3 mt-4">
             <button onClick={copyText} disabled={!text.trim()} className="px-5 py-2.5 border-2 border-teal text-teal hover:bg-teal hover:text-white rounded-xl text-sm font-medium transition-colors disabled:opacity-50">Copy</button>
             <button onClick={() => onSendToTTS(text)} disabled={!text.trim()} className="flex items-center gap-2 px-5 py-2.5 bg-teal hover:bg-tealDark text-white rounded-xl text-sm font-medium transition-colors disabled:opacity-50"><Icons.Volume2 s={16} /> Read it aloud</button>
@@ -1069,12 +978,12 @@ const PrescriptionReader = ({ onToast }) => {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  const input = 'w-full px-3 py-2 border-2 border-sandDark rounded-lg text-sm outline-none focus:border-teal bg-sand/30';
+  const input = 'w-full px-3 py-2 border border-sandDark rounded-lg text-sm outline-none focus:border-teal bg-sand/30';
   const button = 'px-5 py-2.5 border-2 border-teal text-teal hover:bg-teal hover:text-white rounded-xl font-medium text-sm transition-colors disabled:opacity-50';
 
   return (
     <div className="animate-fadeIn">
-      <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-6 mb-5">
+      <div className="bg-warmWhite border border-sandDark rounded-2xl p-6 mb-5">
         <p className="text-sm text-charcoal mb-4">This is a reading aid, not medical advice. AI can misread handwriting: check every medicine against the paper, and ask your pharmacist if unsure. The photo is sent to Google Gemini to be read.</p>
         {cameraOn ? (
           <div>
@@ -1087,7 +996,7 @@ const PrescriptionReader = ({ onToast }) => {
         ) : (
           <>
             {image && (
-              <div className="relative rounded-xl overflow-auto bg-sand/40 border-2 border-sandDark mb-4 max-h-96">
+              <div className="relative rounded-xl overflow-auto bg-sand/40 border border-sandDark mb-4 max-h-96">
                 <img src={image} alt="Your prescription" className="w-full" />
                 {busy && <div className="absolute inset-0 bg-black/40 flex flex-col items-center justify-center gap-2"><Icons.Loader s={32} c="text-white" /><p className="text-white text-sm font-medium">Reading the prescription...</p></div>}
               </div>
@@ -1141,7 +1050,7 @@ const PrescriptionReader = ({ onToast }) => {
                 const due = medicines.filter(m => !m.asNeeded && m.times.includes(id));
                 return due.length > 0 && (
                   <div key={id} className="mb-3">
-                    <label className="flex items-center gap-2 text-sm font-semibold text-charcoal">{label}<input type="time" value={clock[id]} onChange={e => e.target.value && setClock({ ...clock, [id]: e.target.value })} className="px-2 py-1 border-2 border-sandDark rounded-lg text-sm bg-sand/30" /></label>
+                    <label className="flex items-center gap-2 text-sm font-semibold text-charcoal">{label}<input type="time" value={clock[id]} onChange={e => e.target.value && setClock({ ...clock, [id]: e.target.value })} className="px-2 py-1 border border-sandDark rounded-lg text-sm bg-sand/30" /></label>
                     {due.map((m, i) => <p key={i} className="text-sm text-charcoal" dir="auto">{rxSummary(m)} ({m.days} days{m.everyDays > 1 ? `, every ${m.everyDays} days` : ''})</p>)}
                   </div>
                 );
@@ -1273,14 +1182,14 @@ const SpeechToText = ({ onToast, onSendToTTS }) => {
     if (!w) { onToast('Allow pop-ups to export the PDF', 'warning'); return; }
     const esc = (t) => t.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
     const rows = segments.map(s => `<p dir="auto"><b>${speakerOn() ? esc(speakerName(s.speaker)) + ' · ' : ''}${clockLabel(s.start)}</b><br>${esc(s.text)}</p>`).join('');
-    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Transcript</title><style>body{font-family:system-ui,'Noto Nastaliq Urdu','Noto Sans Arabic',sans-serif;max-width:720px;margin:32px auto;line-height:1.7;color:#111}p{margin:0 0 14px}b{color:#0d7377;font-size:12px}</style></head><body><h2>Transcript</h2>${rows}</body></html>`);
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Transcript</title><style>body{font-family:system-ui,'Noto Nastaliq Urdu','Noto Sans Arabic',sans-serif;max-width:720px;margin:32px auto;line-height:1.7;color:#111}p{margin:0 0 14px}b{color:#1F2937;font-size:12px}</style></head><body><h2>Transcript</h2>${rows}</body></html>`);
     w.document.close(); w.focus(); setTimeout(() => w.print(), 300);
     onToast('In the print window, choose "Save as PDF"', 'info');
   };
 
   const speakers = [...new Set((segments || []).map(s => s.speaker))];
   const Btn = ({ onClick, children, disabled, primary }) => (
-    <button onClick={onClick} disabled={disabled} className={`px-4 py-2 rounded-xl text-sm font-medium transition-colors disabled:opacity-50 ${primary ? 'bg-teal hover:bg-tealDark text-white' : 'border-2 border-sandDark text-charcoal hover:bg-sand'}`}>{children}</button>
+    <button onClick={onClick} disabled={disabled} className={`px-4 py-2 rounded-xl text-sm font-medium transition-colors disabled:opacity-50 ${primary ? 'bg-teal hover:bg-tealDark text-white' : 'border border-sandDark text-charcoal hover:bg-sand'}`}>{children}</button>
   );
 
   return (
@@ -1290,10 +1199,10 @@ const SpeechToText = ({ onToast, onSendToTTS }) => {
         <p className="text-charcoalLight text-sm">Turn any recording or video into text, with speaker labels. Urdu, English and mixed speech work.</p>
       </div>
 
-      <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-6 mb-6">
+      <div className="bg-warmWhite border border-sandDark rounded-2xl p-6 mb-6">
         <div className="flex flex-wrap gap-3 mb-4">
           <Btn onClick={() => fileRef.current && fileRef.current.click()} disabled={recording}>{file ? 'Choose another file' : 'Upload audio or video'}</Btn>
-          <button onClick={toggleRecord} className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-colors ${recording ? 'bg-red-500 text-white' : 'border-2 border-sandDark text-charcoal hover:bg-sand'}`}>
+          <button onClick={toggleRecord} className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-colors ${recording ? 'bg-red-500 text-white' : 'border border-sandDark text-charcoal hover:bg-sand'}`}>
             {recording ? <><Icons.Square s={14} /> Stop ({clockLabel(recTime)})</> : <><Icons.Mic s={16} /> Record now</>}
           </button>
           <input ref={fileRef} type="file" accept="audio/*,video/*" className="hidden" onChange={(e) => { pick(e.target.files[0]); e.target.value = ''; }} />
@@ -1307,7 +1216,7 @@ const SpeechToText = ({ onToast, onSendToTTS }) => {
       </div>
 
       {segments && segments.length > 0 && (
-        <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-6 mb-6 animate-fadeIn">
+        <div className="bg-warmWhite border border-sandDark rounded-2xl p-6 mb-6 animate-fadeIn">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <h3 className="text-sm font-semibold text-charcoal">Transcript</h3>
             <div className="flex flex-wrap gap-2">
@@ -1316,7 +1225,7 @@ const SpeechToText = ({ onToast, onSendToTTS }) => {
           </div>
           {speakers.length > 1 && (
             <div className="flex flex-wrap gap-2 mb-3">
-              {speakers.map(sp => <input key={sp} value={names[sp] ?? sp} onChange={(e) => setNames({ ...names, [sp]: e.target.value })} aria-label={`Rename ${sp}`} className="px-3 py-1.5 border-2 border-sandDark rounded-lg text-xs w-32 bg-warmWhite outline-none focus:border-teal" />)}
+              {speakers.map(sp => <input key={sp} value={names[sp] ?? sp} onChange={(e) => setNames({ ...names, [sp]: e.target.value })} aria-label={`Rename ${sp}`} className="px-3 py-1.5 border border-sandDark rounded-lg text-xs w-32 bg-warmWhite outline-none focus:border-teal" />)}
               <span className="text-xs text-charcoalLight self-center">Click a name to rename a speaker</span>
             </div>
           )}
@@ -1336,7 +1245,7 @@ const SpeechToText = ({ onToast, onSendToTTS }) => {
       )}
 
       {summary && (
-        <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-6 mb-6 animate-fadeIn" dir="auto">
+        <div className="bg-warmWhite border border-sandDark rounded-2xl p-6 mb-6 animate-fadeIn" dir="auto">
           <h3 className="text-sm font-semibold text-charcoal mb-2">Summary</h3>
           <p className="text-sm text-charcoal mb-4">{summary.summary}</p>
           {summary.keyPoints.length > 0 && <><h4 className="text-xs font-semibold text-charcoalLight uppercase mb-1">Key points</h4><ul className="list-disc ml-5 text-sm text-charcoal mb-4 space-y-1">{summary.keyPoints.map((k, i) => <li key={i}>{k}</li>)}</ul></>}
@@ -1346,7 +1255,7 @@ const SpeechToText = ({ onToast, onSendToTTS }) => {
       )}
 
       {segments && segments.length > 0 && (
-        <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-6 animate-fadeIn">
+        <div className="bg-warmWhite border border-sandDark rounded-2xl p-6 animate-fadeIn">
           <h3 className="text-sm font-semibold text-charcoal mb-3">Translate the transcript</h3>
           <div className="flex flex-wrap items-end gap-3 mb-3">
             <div className="w-56"><SearchableDropdown options={LANGUAGES} value={target} onChange={setTarget} placeholder="Translate to" label="Translate to" icon={Icons.Globe} /></div>
@@ -1354,7 +1263,7 @@ const SpeechToText = ({ onToast, onSendToTTS }) => {
           </div>
           {translation && (
             <>
-              <div dir="auto" className="p-4 bg-sand/40 border-2 border-sandDark rounded-xl text-sm text-charcoal whitespace-pre-wrap">{translation}</div>
+              <div dir="auto" className="p-4 bg-sand/40 border border-sandDark rounded-xl text-sm text-charcoal whitespace-pre-wrap">{translation}</div>
               <div className="flex gap-2 mt-3"><Btn onClick={() => copy(translation)}>Copy</Btn><Btn onClick={() => onSendToTTS(translation)}>Read it aloud</Btn></div>
             </>
           )}
@@ -1448,7 +1357,7 @@ const SoundIdentify = ({ onToast }) => {
 
   return (
     <div>
-      <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-6 mb-5">
+      <div className="bg-warmWhite border border-sandDark rounded-2xl p-6 mb-5">
         <p className="text-sm text-charcoalLight mb-4">Record up to {MAX_SECONDS} seconds, or upload a clip. It can tell a man from a woman, a child from an elderly person, and which animal is calling.</p>
         <div className="flex flex-wrap items-center gap-3">
           <button onClick={recording ? stopRec : startRec} disabled={busy} className={`flex items-center gap-2 px-6 py-3 rounded-xl text-sm font-medium text-white transition-colors disabled:opacity-50 ${recording ? 'bg-charcoal' : 'bg-red-500 hover:bg-red-600'}`}>
@@ -1463,7 +1372,7 @@ const SoundIdentify = ({ onToast }) => {
       </div>
 
       {result && (
-        <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-6 animate-fadeIn">
+        <div className="bg-warmWhite border border-sandDark rounded-2xl p-6 animate-fadeIn">
           <p className="text-sm text-charcoal mb-4" dir="auto">{result.summary}</p>
           {result.sounds.length === 0 && <p className="text-sm text-charcoalLight">No clear sound was found. Try again closer to the source.</p>}
           <div className="space-y-3">
@@ -1560,19 +1469,19 @@ const PictureIdentify = ({ onToast }) => {
   const k = result ? kindStyle(result.kind) : null;
   return (
     <div>
-      <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-6 mb-5">
+      <div className="bg-warmWhite border border-sandDark rounded-2xl p-6 mb-5">
         {cameraOn ? (
           <div>
             <div className="rounded-xl overflow-hidden bg-black aspect-video mb-4"><video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" /></div>
             <div className="flex gap-3">
               <button onClick={snap} className="flex items-center gap-2 px-6 py-3 bg-teal hover:bg-tealDark text-white rounded-xl font-medium text-sm"><Icons.Camera s={18} /> Take photo &amp; identify</button>
-              <button onClick={stopCamera} className="px-6 py-3 border-2 border-sandDark text-charcoal hover:bg-sand rounded-xl font-medium text-sm">Cancel</button>
+              <button onClick={stopCamera} className="px-6 py-3 border border-sandDark text-charcoal hover:bg-sand rounded-xl font-medium text-sm">Cancel</button>
             </div>
           </div>
         ) : (
           <>
             {image && (
-              <div className="relative rounded-xl overflow-hidden bg-sand/40 border-2 border-sandDark mb-4 flex items-center justify-center max-h-80">
+              <div className="relative rounded-xl overflow-hidden bg-sand/40 border border-sandDark mb-4 flex items-center justify-center max-h-80">
                 <img src={image} alt="Picture being identified" className="max-h-80 object-contain" />
                 {busy && <div className="absolute inset-0 bg-black/40 flex flex-col items-center justify-center gap-2"><Icons.Loader s={32} c="text-white" /><p className="text-white text-sm font-medium">Looking closely...</p></div>}
               </div>
@@ -1588,7 +1497,7 @@ const PictureIdentify = ({ onToast }) => {
       </div>
 
       {result && (
-        <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-6 animate-fadeIn">
+        <div className="bg-warmWhite border border-sandDark rounded-2xl p-6 animate-fadeIn">
           <div className="flex items-center gap-3 mb-3">
             <div className="text-4xl leading-none">{k.icon}</div>
             <div><div className="text-xs text-charcoalLight">This picture shows</div><span className={`px-3 py-1 rounded-full text-sm font-semibold ${k.color}`}>{k.label}</span></div>
@@ -1788,7 +1697,7 @@ const VoiceAssistant = ({ onToast }) => {
         </div>
       </div>
 
-      <div className="flex-1 bg-warmWhite border-2 border-sandDark rounded-2xl p-4 overflow-y-auto mb-3 space-y-3">
+      <div className="flex-1 bg-warmWhite border border-sandDark rounded-2xl p-4 overflow-y-auto mb-3 space-y-3">
         {messages.length === 0 && !isLoading && (
           <div className="h-full flex flex-col items-center justify-center text-center text-charcoalLight px-6">
             <div className="w-14 h-14 rounded-full bg-teal/10 flex items-center justify-center mb-3"><Icons.Mic s={26} c="text-teal" /></div>
@@ -1817,7 +1726,7 @@ const VoiceAssistant = ({ onToast }) => {
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') send(input); }}
           placeholder={isListening ? 'Listening...' : 'Type a message or tap the mic'}
-          className="flex-1 h-14 px-4 border-2 border-sandDark rounded-2xl text-sm outline-none focus:border-teal transition-colors bg-warmWhite"
+          className="flex-1 h-14 px-4 border border-sandDark rounded-2xl text-sm outline-none focus:border-teal transition-colors bg-warmWhite"
         />
         <button onClick={() => send(input)} disabled={!input.trim() || isLoading} className="h-14 px-5 bg-teal hover:bg-tealDark text-white rounded-2xl font-medium text-sm transition-colors disabled:opacity-50">Send</button>
       </div>
@@ -2012,10 +1921,10 @@ const WaveCanvas = ({ track, total, selection, playhead, onSelect, onCursor, act
     const cv = ref.current; if (!cv) return;
     const ctx = cv.getContext('2d');
     ctx.clearRect(0, 0, width, H);
-    ctx.fillStyle = active ? 'rgba(13,115,119,0.07)' : 'transparent';
+    ctx.fillStyle = active ? 'rgba(31,41,55,0.07)' : 'transparent';
     ctx.fillRect(0, 0, width, H);
     const x0 = (track.offset / total) * width, x1 = ((track.offset + track.buffer.duration) / total) * width;
-    ctx.fillStyle = track.muted ? '#bbb' : '#1e3a8a';
+    ctx.fillStyle = track.muted ? '#bbb' : '#1F2937';
     const data = track.buffer.getChannelData(0);
     const per = data.length / Math.max(1, x1 - x0);
     for (let x = 0; x < x1 - x0; x++) {
@@ -2162,7 +2071,7 @@ const RecordingStudio = ({ onToast, onSave }) => {
       ctx.drawImage(cv, -2, 0);                       // scroll left
       ctx.clearRect(w - 2, 0, 2, h);
       const amp = Math.min(1, rms * 4) * h;
-      ctx.fillStyle = r.paused ? '#bbb' : '#1e3a8a';
+      ctx.fillStyle = r.paused ? '#bbb' : '#1F2937';
       ctx.fillRect(w - 2, (h - amp) / 2, 1.5, Math.max(1, amp));
     }
     if (!r.paused && r.startedAt) setElapsed(r.accum + (performance.now() - r.startedAt) / 1000);
@@ -2268,7 +2177,7 @@ const RecordingStudio = ({ onToast, onSave }) => {
   };
 
   const Btn = ({ onClick, children, disabled, tone }) => (
-    <button onClick={onClick} disabled={disabled} className={`px-3 py-2 rounded-lg text-xs font-medium transition-colors disabled:opacity-40 ${tone === 'primary' ? 'bg-teal hover:bg-tealDark text-white' : 'border-2 border-sandDark text-charcoal hover:bg-sand'}`}>{children}</button>
+    <button onClick={onClick} disabled={disabled} className={`px-3 py-2 rounded-lg text-xs font-medium transition-colors disabled:opacity-40 ${tone === 'primary' ? 'bg-teal hover:bg-tealDark text-white' : 'border border-sandDark text-charcoal hover:bg-sand'}`}>{children}</button>
   );
 
   return (
@@ -2279,16 +2188,16 @@ const RecordingStudio = ({ onToast, onSave }) => {
       </div>
 
       {/* Recorder */}
-      <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-5 mb-5">
+      <div className="bg-warmWhite border border-sandDark rounded-2xl p-5 mb-5">
         <div className="flex flex-wrap items-center gap-3 mb-3">
-          <select value={deviceId} onChange={(e) => setDeviceId(e.target.value)} disabled={recState !== 'idle'} className="border-2 border-sandDark rounded-lg px-3 py-2 text-sm bg-warmWhite max-w-xs" aria-label="Microphone">
+          <select value={deviceId} onChange={(e) => setDeviceId(e.target.value)} disabled={recState !== 'idle'} className="border border-sandDark rounded-lg px-3 py-2 text-sm bg-warmWhite max-w-xs" aria-label="Microphone">
             <option value="">Default microphone</option>
             {devices.map((d, i) => <option key={d.deviceId || i} value={d.deviceId}>{d.label || `Microphone ${i + 1}`}</option>)}
           </select>
           <div className="text-2xl font-mono text-charcoal tabular-nums">{fmtClock(elapsed)}</div>
           <div className="flex items-center gap-2 flex-1 min-w-[120px]" title="Input level">
             <Icons.Mic s={16} c="text-charcoalLight" />
-            <div className="flex-1 h-2 bg-sandDark rounded-full overflow-hidden"><div className="h-full rounded-full transition-[width] duration-75" style={{ width: `${Math.round(level * 100)}%`, background: level > 0.85 ? '#ef4444' : '#0d7377' }} /></div>
+            <div className="flex-1 h-2 bg-sandDark rounded-full overflow-hidden"><div className="h-full rounded-full transition-[width] duration-75" style={{ width: `${Math.round(level * 100)}%`, background: level > 0.85 ? '#ef4444' : '#1F2937' }} /></div>
           </div>
         </div>
         <canvas ref={liveCanvas} width={800} height={56} className="w-full h-14 rounded-lg border border-sandDark bg-sand/30 mb-3" />
@@ -2299,16 +2208,16 @@ const RecordingStudio = ({ onToast, onSave }) => {
           {recState !== 'idle' && <button onClick={stopRecording} className="flex items-center gap-2 px-5 py-2.5 bg-charcoal text-white rounded-xl text-sm font-medium"><Icons.Square s={14} /> Stop & add track</button>}
           {recState === 'idle' && <>
             <label className="px-4 py-2.5 border-2 border-teal text-teal hover:bg-teal hover:text-white rounded-xl text-sm font-medium cursor-pointer transition-colors">Import audio<input type="file" accept="audio/*,video/*" className="hidden" onChange={(e) => { addFile(e.target.files[0], false); e.target.value = ''; }} /></label>
-            <label className="px-4 py-2.5 border-2 border-sandDark text-charcoal hover:bg-sand rounded-xl text-sm font-medium cursor-pointer transition-colors">Add background music<input type="file" accept="audio/*" className="hidden" onChange={(e) => { addFile(e.target.files[0], true); e.target.value = ''; }} /></label>
+            <label className="px-4 py-2.5 border border-sandDark text-charcoal hover:bg-sand rounded-xl text-sm font-medium cursor-pointer transition-colors">Add background music<input type="file" accept="audio/*" className="hidden" onChange={(e) => { addFile(e.target.files[0], true); e.target.value = ''; }} /></label>
           </>}
         </div>
       </div>
 
       {/* Transport + edit toolbar */}
-      <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-5 mb-5">
+      <div className="bg-warmWhite border border-sandDark rounded-2xl p-5 mb-5">
         <div className="flex flex-wrap items-center gap-2 mb-3">
           <button onClick={isPlaying ? stopPlayback : startPlayback} disabled={!tracks.length} className="w-11 h-11 rounded-full bg-teal hover:bg-tealDark text-white flex items-center justify-center disabled:opacity-40" aria-label={isPlaying ? 'Pause' : 'Play all tracks'}>{isPlaying ? <Icons.Pause s={20} /> : <Icons.Play s={20} c="ml-0.5" />}</button>
-          <button onClick={() => { stopPlayback(); setPlayhead(0); }} className="px-3 py-2 text-xs border-2 border-sandDark rounded-lg hover:bg-sand">⏮ Start</button>
+          <button onClick={() => { stopPlayback(); setPlayhead(0); }} className="px-3 py-2 text-xs border border-sandDark rounded-lg hover:bg-sand">⏮ Start</button>
           <span className="font-mono text-sm text-charcoal tabular-nums">{fmtClock(playhead)} / {fmtClock(total)}</span>
           <div className="flex-1" />
           <Btn onClick={undo} disabled={!history.length}>Undo</Btn>
@@ -2327,7 +2236,7 @@ const RecordingStudio = ({ onToast, onSave }) => {
 
       {/* Tracks */}
       <div className="space-y-3 mb-5">
-        {!tracks.length && <div className="bg-warmWhite border-2 border-dashed border-sandDark rounded-2xl p-8 text-center text-charcoalLight text-sm">No tracks yet. Record something or import an audio file to begin.</div>}
+        {!tracks.length && <div className="bg-warmWhite border border-dashed border-sandDark rounded-2xl p-8 text-center text-charcoalLight text-sm">No tracks yet. Record something or import an audio file to begin.</div>}
         {tracks.map(t => (
           <div key={t.id} className={`bg-warmWhite border-2 rounded-2xl p-3 ${t.id === selId ? 'border-teal' : 'border-sandDark'}`}>
             <div className="flex flex-wrap items-center gap-3 mb-2">
@@ -2354,7 +2263,7 @@ const RecordingStudio = ({ onToast, onSave }) => {
 
       {/* Export */}
       {tracks.length > 0 && (
-        <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-5 flex flex-wrap items-center gap-2">
+        <div className="bg-warmWhite border border-sandDark rounded-2xl p-5 flex flex-wrap items-center gap-2">
           <span className="text-sm font-semibold text-charcoal mr-2">Export mix</span>
           {['wav', 'mp3', 'ogg', 'm4a', 'mp4'].map(f => <Btn key={f} disabled={exporting} onClick={() => exportAs(f, false)}>{f.toUpperCase()}</Btn>)}
           <div className="flex-1" />
@@ -2442,16 +2351,16 @@ const MyRecordings = ({ recordings, onDelete, onRename, onToast }) => {
       <div className="flex flex-col sm:flex-row gap-3 mb-6">
         <div className="relative flex-1">
           <Icons.Search s={18} c="absolute left-3.5 top-1/2 -translate-y-1/2 text-charcoalLight" />
-          <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search recordings..." className="w-full pl-10 pr-4 py-3 bg-warmWhite border-2 border-sandDark rounded-xl text-sm outline-none focus:border-teal" />
+          <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search recordings..." className="w-full pl-10 pr-4 py-3 bg-warmWhite border border-sandDark rounded-xl text-sm outline-none focus:border-teal" />
         </div>
-        <select value={filter} onChange={(e) => setFilter(e.target.value)} className="px-4 py-3 bg-warmWhite border-2 border-sandDark rounded-xl text-sm outline-none focus:border-teal cursor-pointer">
+        <select value={filter} onChange={(e) => setFilter(e.target.value)} className="px-4 py-3 bg-warmWhite border border-sandDark rounded-xl text-sm outline-none focus:border-teal cursor-pointer">
           <option value="all">All Features</option>
           <option value="Text to Speech">Text to Speech</option>
           
         </select>
       </div>
       {filtered.length === 0 ? (
-        <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-12 text-center">
+        <div className="bg-warmWhite border border-sandDark rounded-2xl p-12 text-center">
           <Icons.Music s={48} c="text-sandDark mx-auto mb-4" />
           <h3 className="text-lg font-semibold text-charcoal mb-1">No recordings yet</h3>
           <p className="text-sm text-charcoalLight">Generate audio from any feature and it will appear here automatically</p>
@@ -2459,7 +2368,7 @@ const MyRecordings = ({ recordings, onDelete, onRename, onToast }) => {
       ) : (
         <div className="space-y-3">
           {filtered.map((recording) => (
-            <div key={recording.id} className="bg-warmWhite border-2 border-sandDark rounded-2xl p-4 flex items-center gap-4 hover:border-lavender transition-colors">
+            <div key={recording.id} className="bg-warmWhite border border-sandDark rounded-2xl p-4 flex items-center gap-4 hover:border-lavender transition-colors">
               <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-teal/20 to-lavender/20 flex items-center justify-center flex-shrink-0 text-teal">
                 {getIcon(recording.feature)}
               </div>
@@ -2520,7 +2429,7 @@ const Settings = ({ onToast, theme, setTheme }) => {
         <h2 className="text-2xl font-display font-bold text-charcoal mb-1">Settings</h2>
         <p className="text-charcoalLight text-sm">Customize your Vozlens experience</p>
       </div>
-      <div className="bg-warmWhite border-2 border-sandDark rounded-2xl p-6 space-y-6">
+      <div className="bg-warmWhite border border-sandDark rounded-2xl p-6 space-y-6">
         <div>
           <h3 className="text-sm font-semibold text-charcoal mb-3">Appearance</h3>
           <div className="flex items-center justify-between p-4 bg-sand rounded-xl">
@@ -2612,7 +2521,7 @@ const App = () => {
   // Apply dark mode class to root
   useEffect(() => {
     const root = document.getElementById('root');
-    if (theme === 'dark') { root.classList.add('dark-mode'); document.body.style.background = '#1a1a2e'; }
+    if (theme === 'dark') { root.classList.add('dark-mode'); document.body.style.background = '#121822'; }
     else { root.classList.remove('dark-mode'); document.body.style.background = ''; }
   }, [theme]);
 
@@ -2658,9 +2567,9 @@ const App = () => {
       case 'assistant': return <VoiceAssistant onToast={showToast} />;
       case 'studio': return <RecordingStudio onToast={showToast} onSave={addRecording} />;
       case 'stt': return <SpeechToText onToast={showToast} onSendToTTS={(t) => { setTtsDraft(t); setActiveTab('tts'); }} />;
-      case 'sound': return <div key="sound" className="max-w-3xl mx-auto"><SoundIdentify onToast={showToast} /></div>;
-      case 'picture': return <div key="picture" className="max-w-3xl mx-auto"><PictureIdentify onToast={showToast} /></div>;
-      case 'prescription': return <div key="prescription" className="max-w-3xl mx-auto"><PrescriptionReader onToast={showToast} /></div>;
+      case 'sound': return <div key="sound" className="max-w-3xl mx-auto"><h2 className="text-2xl font-display font-bold text-charcoal mb-1">Identify Sound</h2><p className="text-charcoalLight text-sm mb-6">Find out who or what is making a sound</p><SoundIdentify onToast={showToast} /></div>;
+      case 'picture': return <div key="picture" className="max-w-3xl mx-auto"><h2 className="text-2xl font-display font-bold text-charcoal mb-1">Identify Picture</h2><p className="text-charcoalLight text-sm mb-6">Find out what a photo shows</p><PictureIdentify onToast={showToast} /></div>;
+      case 'prescription': return <div key="prescription" className="max-w-3xl mx-auto"><h2 className="text-2xl font-display font-bold text-charcoal mb-1">Prescription Reader</h2><p className="text-charcoalLight text-sm mb-6">Turn a prescription photo into a checked medicine schedule</p><PrescriptionReader onToast={showToast} /></div>;
       case 'scan': return <ScanText onToast={showToast} onSendToTTS={(t) => { setTtsDraft(t); setActiveTab('tts'); }} />;
       case 'tts': return <TextToSpeech key={ttsDraft} initialText={ttsDraft} onSave={addRecording} onToast={showToast} />;
       
@@ -2672,7 +2581,6 @@ const App = () => {
 
   return (
     <div className="h-screen flex overflow-hidden">
-      <AnimatedWaveBackground />
 
       {/* Mobile overlay */}
       {mobileSidebarOpen && (
@@ -2680,10 +2588,10 @@ const App = () => {
       )}
 
       {/* Sidebar */}
-      <aside className={`fixed lg:static top-0 left-0 h-full bg-warmWhite border-r-2 border-sandDark z-50 transition-all duration-300 flex flex-col ${mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'} ${sidebarOpen ? 'w-64' : 'w-20'}`}>
+      <aside className={`fixed lg:static top-0 left-0 h-full bg-warmWhite border-r border-sandDark z-50 transition-all duration-300 flex flex-col ${mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'} ${sidebarOpen ? 'w-64' : 'w-20'}`}>
         {/* Logo area */}
         <div className="p-5 border-b border-sandDark flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-teal to-tealLight flex items-center justify-center flex-shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-teal flex items-center justify-center flex-shrink-0">
             <Icons.Waveform s={20} c="text-white" />
           </div>
           {sidebarOpen && (
@@ -2740,13 +2648,13 @@ const App = () => {
       {/* Main content */}
       <main className="flex-1 flex flex-col min-w-0 relative z-10">
         {/* Top bar */}
-        <header className="h-16 bg-warmWhite/80 backdrop-blur-md border-b-2 border-sandDark flex items-center justify-between px-4 lg:px-6 flex-shrink-0">
+        <header className="h-16 bg-warmWhite/80 backdrop-blur-md border-b border-sandDark flex items-center justify-between px-4 lg:px-6 flex-shrink-0">
           <div className="flex items-center gap-3">
             <button onClick={() => setMobileSidebarOpen(true)} className="lg:hidden p-2 hover:bg-sand rounded-lg transition-colors">
               <Icons.Menu s={20} />
             </button>
             <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-teal to-tealLight flex items-center justify-center">
+              <div className="w-8 h-8 rounded-lg bg-teal flex items-center justify-center">
                 <Icons.Waveform s={16} c="text-white" />
               </div>
               <span className="font-display font-bold text-charcoal text-lg">Vozlens</span>

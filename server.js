@@ -354,8 +354,8 @@ app.post('/api/convert', express.raw({ type: ['audio/*', 'application/octet-stre
 
   const args = ['-hide_banner', '-loglevel', 'error', '-i', 'pipe:0'];
   if (fmt.waveform) {
-    args.push('-f', 'lavfi', '-i', 'color=c=0x0f172a:s=1280x720:r=25',
-      '-filter_complex', "[0:a]showwaves=s=1280x720:mode=cline:colors=0x2dd4bf:rate=25:scale=sqrt,lutrgb=r='clip(val*5,0,255)':g='clip(val*5,0,255)':b='clip(val*5,0,255)',format=rgba[w];[1:v][w]overlay=format=auto,format=yuv420p[v]",
+    args.push('-f', 'lavfi', '-i', 'color=c=0x1F2937:s=1280x720:r=25',
+      '-filter_complex', "[0:a]showwaves=s=1280x720:mode=cline:colors=0x8E9196:rate=25:scale=sqrt,lutrgb=r='clip(val*5,0,255)':g='clip(val*5,0,255)':b='clip(val*5,0,255)',format=rgba[w];[1:v][w]overlay=format=auto,format=yuv420p[v]",
       '-map', '[v]', '-map', '0:a', '-shortest');
   }
   args.push(...fmt.args, 'pipe:1');
