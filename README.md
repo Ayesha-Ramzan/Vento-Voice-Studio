@@ -1,6 +1,6 @@
 # 🎙️ Vento — Voice Studio
 
-**Vento** is a voice studio that runs in the browser. Turn text into real male and female voices with moods, turn recordings into text, scan text from photos, identify sounds and pictures, talk to a voice assistant, and record and edit audio on a multi-track timeline.
+**Vento** is a voice studio that runs in the browser. Turn text into real male and female voices with moods, turn recordings into text, scan text from photos, read prescriptions, identify sounds and pictures, talk to a voice assistant, and record and edit audio on a multi-track timeline.
 
 ---
 
@@ -165,6 +165,10 @@ Use Chrome or Edge for the best results. Microphone and camera features need you
 ### Scan Text
 
 Open the camera and take a photo, or paste a screenshot with Ctrl+V, or drop or upload an image. The text appears for you to edit, copy or read aloud.
+
+### Prescription Reader
+
+On **Scan Text**, open the **Prescription** tab and take, upload or paste a photo. Compare each medicine with the paper, correct it and tick it. Once all are ticked you get the daily schedule and can download the reminders (`.ics`) for your phone calendar. It needs `GEMINI_API_KEY`, the photo is sent to Google, and it is not medical advice.
 
 ### Speech to Text
 
