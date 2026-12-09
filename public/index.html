@@ -1882,7 +1882,7 @@ const AudioUtil = {
 const StudioDB = {
   open() {
     return new Promise((resolve, reject) => {
-      const req = indexedDB.open('vento-studio', 1);
+      const req = indexedDB.open('vozlens-studio', 1);
       req.onupgradeneeded = () => req.result.createObjectStore('kv');
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
