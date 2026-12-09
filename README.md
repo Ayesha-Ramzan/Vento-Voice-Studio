@@ -1,6 +1,6 @@
-# 🎙️ Vento — Voice Studio
+# 🎙️ Vozlens — Voice Studio
 
-**Vento** is a voice studio that runs in the browser. Turn text into real male and female voices with moods, turn recordings into text, scan text from photos, read prescriptions, identify sounds and pictures, talk to a voice assistant, and record and edit audio on a multi-track timeline.
+**Vozlens** is a voice studio that runs in the browser. Turn text into real male and female voices with moods, turn recordings into text, scan text from photos, read prescriptions, identify sounds and pictures, talk to a voice assistant, and record and edit audio on a multi-track timeline.
 
 ---
 
@@ -11,7 +11,7 @@
 | **Text to Speech** | Real male and female voices (Google Gemini), 14 languages, speed control, 16 moods (happy, laughing, crying, whisper, news anchor and more) and your own custom style, plus laugh, sigh and pause sound effects |
 | **Download** | Save the voice as MP3, WAV, OGG, M4A or MP4 (audio shown as an animated waveform) |
 | **Scan Text** | Take a photo, paste a screenshot (Ctrl+V) or upload an image and get the text back (OCR), then edit, copy or read it aloud |
-| **Prescription Reader** | On the Scan Text page: photograph a handwritten prescription, get a draft list of medicines, check and confirm each one, then download calendar reminders. A reading aid, not medical advice |
+| **Prescription Reader** | Photograph a handwritten prescription, get a draft list of medicines, check and confirm each one, then download calendar reminders. A reading aid, not medical advice |
 | **Speech to Text** | Transcribe audio or video in Urdu, English or mixed Urdu-English (and other languages), with speaker labels and timestamps. Summary with key points and chapters, translation, and export as TXT, PDF or SRT subtitles |
 | **Identify** | **Sound:** tells a man, woman, boy, girl, baby or elderly person apart, names the animal that is calling, and lists other sounds. **Picture:** says whether a photo shows a human, an animal or something non-living |
 | **Voice Assistant** | Chat by voice or typing; your words and the replies appear as text and are spoken. Conversation mode keeps listening and lets you interrupt by talking |
@@ -24,7 +24,7 @@
 ## Project Structure
 
 ```
-vento/
+vozlens/
 ├── public/
 │   └── index.html       # Single-page React app (CDN-based, no build step)
 ├── server.js            # Express backend (REST API)
@@ -76,7 +76,7 @@ npm install
 
 The `.env` file is ignored by git, so your key is never committed.
 
-> **Free tier limits:** Google limits free voice generation to a small number of requests per day for each voice model (about 10). Vento falls back through several voice models automatically and shows "Voice quota reached" when all are used up. Transcription, chat, translation and identification have much higher limits. For heavy use, upgrade your Google AI plan.
+> **Free tier limits:** Google limits free voice generation to a small number of requests per day for each voice model (about 10). Vozlens falls back through several voice models automatically and shows "Voice quota reached" when all are used up. Transcription, chat, translation and identification have much higher limits. For heavy use, upgrade your Google AI plan.
 
 ### 3. Start the server
 
@@ -168,7 +168,7 @@ Open the camera and take a photo, or paste a screenshot with Ctrl+V, or drop or 
 
 ### Prescription Reader
 
-On **Scan Text**, open the **Prescription** tab and take, upload or paste a photo. Compare each medicine with the paper, correct it and tick it. Once all are ticked you get the daily schedule and can download the reminders (`.ics`) for your phone calendar. It needs `GEMINI_API_KEY`, the photo is sent to Google, and it is not medical advice.
+Open **Prescription Reader** and take, upload or paste a photo. Compare each medicine with the paper, correct it and tick it. Once all are ticked you get the daily schedule and can download the reminders (`.ics`) for your phone calendar. It needs `GEMINI_API_KEY`, the photo is sent to Google, and it is not medical advice.
 
 ### Speech to Text
 
@@ -176,7 +176,7 @@ Upload an audio or video file, or record from the microphone. Choose the spoken 
 
 ### Identify
 
-Record up to 30 seconds or upload a clip to find out who or what is making a sound. On the Picture tab, take or upload a photo to find out what it shows. Voice age and gender are estimates, and people in pictures are only described in general terms.
+Record up to 30 seconds or upload a clip to find out who or what is making a sound. In **Identify Picture**, take or upload a photo to find out what it shows. Voice age and gender are estimates, and people in pictures are only described in general terms.
 
 ### Voice Assistant
 
@@ -190,7 +190,7 @@ Record tracks, import audio or add background music. Click a waveform to select 
 
 ## Deploying
 
-Vento needs a Node.js host with a writable temp folder, large request bodies and ffmpeg (`ffmpeg-static` is included). It runs well on a VPS, Render, Railway or Fly.io.
+Vozlens needs a Node.js host with a writable temp folder, large request bodies and ffmpeg (`ffmpeg-static` is included). It runs well on a VPS, Render, Railway or Fly.io.
 
 On Vercel the app loads and the voice features work, but serverless functions limit request bodies to about 4.5 MB and run for a short time, so uploading long audio or video for speech to text or conversion can fail. Add `GEMINI_API_KEY` in the Vercel project's environment variables.
 

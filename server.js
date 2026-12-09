@@ -32,7 +32,7 @@ app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 // Ensure uploads directory exists
 // Serverless platforms (e.g. Vercel) have a read-only project directory,
 // so use the OS temp dir there.
-const dataRoot = process.env.VERCEL ? path.join(os.tmpdir(), 'vento') : path.join(__dirname, 'tmp');
+const dataRoot = process.env.VERCEL ? path.join(os.tmpdir(), 'vozlens') : path.join(__dirname, 'tmp');
 const uploadsDir = path.join(dataRoot, 'uploads');
 const recordingsDir = path.join(dataRoot, 'recordings');
 for (const dir of [uploadsDir, recordingsDir]) {
@@ -406,7 +406,7 @@ function geminiErrorStatus(error) {
 // Shrink any audio/video upload to small mono MP3 so long recordings fit in one request.
 function toSpeechMp3(inputBuffer) {
   return new Promise((resolve, reject) => {
-    const tmp = path.join(os.tmpdir(), `vento-stt-${uuidv4()}`);
+    const tmp = path.join(os.tmpdir(), `vozlens-stt-${uuidv4()}`);
     fs.writeFileSync(tmp, inputBuffer);
     const ff = spawn(ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-i', tmp, '-vn', '-ac', '1', '-ar', '16000', '-b:a', '32k', '-f', 'mp3', 'pipe:1']);
     const chunks = [];
@@ -687,7 +687,7 @@ app.get('/api/voices/:language', (req, res) => {
 // ============================================
 // LLM ENDPOINT
 // ============================================
-const ASSISTANT_PROMPT = 'You are Vento Assistant, a friendly voice assistant. Reply in the same language the user speaks. Keep answers short, natural and easy to listen to: no markdown, no bullet lists, no emojis.';
+const ASSISTANT_PROMPT = 'You are Vozlens Assistant, a friendly voice assistant. Reply in the same language the user speaks. Keep answers short, natural and easy to listen to: no markdown, no bullet lists, no emojis.';
 const GEMINI_CHAT_MODEL = process.env.GEMINI_CHAT_MODEL || 'gemini-3.5-flash-lite';
 
 // Accepts either { question } or { messages: [{ role: 'user' | 'assistant', text }] }.
@@ -749,14 +749,14 @@ app.post('/api/llm/chat', async (req, res) => {
     } else if (/\b(hello|hi|hey)\b/.test(q)) {
       answer = 'Hello! How can I help you today?';
     } else if (q.includes('what is your name') || q.includes('who are you')) {
-      answer = 'My name is Vento Assistant, your personal voice assistant!';
+      answer = 'My name is Vozlens Assistant, your personal voice assistant!';
     } else if (/\btime\b/.test(q)) {
       const now = new Date();
       answer = `The current time is ${now.toLocaleTimeString()}`;
     } else if (/\b(date|day)\b/.test(q)) {
       const now = new Date();
       answer = `Today is ${now.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}`;
-    } else if (q.includes('vento') || q.includes('what can you do')) {
+    } else if (q.includes('vozlens') || q.includes('what can you do')) {
       answer = 'I can help you with text to speech, scanning text from images, and answering your questions!';
     } else {
       answer = "I can only answer a few simple questions right now. Add a GEMINI_API_KEY to the server to unlock full answers.";
@@ -786,7 +786,7 @@ app.get('/api/health', (req, res) => {
 // ============================================
 if (require.main === module) {
   app.listen(PORT, () => {
-    console.log(`Vento Backend running on http://localhost:${PORT}`);
+    console.log(`Vozlens Backend running on http://localhost:${PORT}`);
   });
 }
 

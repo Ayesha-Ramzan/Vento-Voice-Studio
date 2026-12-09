@@ -1,7 +1,7 @@
 {
-  "name": "vento-voice-studio",
+  "name": "vozlens-voice-studio",
   "version": "2.0.0",
-  "description": "Vento Voice Studio: text to speech with real voices and moods, speech to text, OCR, sound and picture identification, voice assistant and a recording studio",
+  "description": "Vozlens Voice Studio: text to speech with real voices and moods, speech to text, OCR, sound and picture identification, voice assistant and a recording studio",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
@@ -17,7 +17,7 @@
     "recording-studio",
     "gemini"
   ],
-  "author": "Vento",
+  "author": "Vozlens",
   "license": "MIT",
   "dependencies": {
     "cors": "^2.8.5",
